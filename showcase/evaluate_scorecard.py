@@ -345,8 +345,9 @@ def evaluate_m5_clickhouse_tier2(
 ) -> dict[str, object]:
     """M5: ClickHouse WarmStore dedup, Tier-2 eviction recovery, EOD sync, and SyncAck reclaim."""
     topic = topic_for_tick(depths[0])
-    store = ClickHouseWarmStore(endpoint=endpoint, timeout_s=2.0)
-    if os.environ.get("REQUIRE_CLICKHOUSE_HTTP") == "1" and store.backend != "clickhouse_http":
+    fallback = os.environ.get("REQUIRE_CLICKHOUSE_HTTP") != "1"
+    store = ClickHouseWarmStore(endpoint=endpoint, timeout_s=2.0, allow_memory_fallback=fallback)
+    if not fallback and store.backend != "clickhouse_http":
         msg = f"REQUIRE_CLICKHOUSE_HTTP=1 but ClickHouse backend is {store.backend}"
         raise RuntimeError(msg)
     store.truncate()
@@ -364,7 +365,9 @@ def evaluate_m5_clickhouse_tier2(
     reply = server.fetch(FetchRange(1, topic, 1, len(depths)))
     recovered = len(reply.events)
 
-    peer = ClickHouseWarmStore(endpoint=endpoint, table="test_streamfront_recovery_peer")
+    peer = ClickHouseWarmStore(
+        endpoint=endpoint, table="test_streamfront_recovery_peer", allow_memory_fallback=fallback
+    )
     peer.truncate()
     prefix = FetchRange(1, topic, 1, 40)
     copied = peer.reconcile_from(store, prefix, ingested_ns=3_000)
@@ -533,7 +536,8 @@ def _persist_live_capture_to_clickhouse(
     *,
     endpoint: str | None = None,
 ) -> None:
-    store = ClickHouseWarmStore(endpoint=endpoint, timeout_s=2.0)
+    fallback = os.environ.get("REQUIRE_CLICKHOUSE_HTTP") != "1"
+    store = ClickHouseWarmStore(endpoint=endpoint, timeout_s=2.0, allow_memory_fallback=fallback)
     store.truncate()
     depth_topic = topic_for_tick(depths[0])
     trade_topic = topic_for_tick(trades[0])
