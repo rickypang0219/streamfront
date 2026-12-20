@@ -1,0 +1,7 @@
+'Recovery.chunking' depends on axioms: [propext, Quot.sound]
+'Recovery.overload' depends on axioms: [propext, Quot.sound]
+'Recovery.noRepeat' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Recovery.currentOnly' depends on axioms: [propext, Quot.sound]
+'Recovery.reachable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Recovery.catchUp' depends on axioms: [propext]
+'Recovery.drains' depends on axioms: [propext, Quot.sound]

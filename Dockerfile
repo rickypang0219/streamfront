@@ -5,6 +5,7 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project
+COPY proofs/cases.csv ./proofs/
 COPY foundation_model ./foundation_model
 COPY examples ./examples
 COPY showcase ./showcase

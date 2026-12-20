@@ -1,0 +1,8 @@
+{
+  "multi_row_batches": 10440,
+  "stale_heads_suppressed": 3193,
+  "duplicate_batches_ignored": 43332,
+  "streams": 1000,
+  "updates": 80000,
+  "evaluations_matching_uninterrupted": 38252
+}

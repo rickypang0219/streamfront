@@ -4,6 +4,8 @@ Streamfront is a Python and Rust streaming kernel for strategies that need **eve
 
 補數期間繼續收行情。補齊後按序更新狀態，追到最新而且資料仍然新鮮，先計一次 signal。唔需要等下一筆。
 
+**[V2.1 acceptance](docs/acceptance-v2.1.md) · 55/55 regression checks · 7/7 injected regressions detected.** The [engineering report](docs/production.md) maps network and crash assumptions to tests, measured failure limits and Lean proofs. Release to live trading remains blocked.
+
 ## One missing range, one decision
 
 Suppose the consumer has applied 101 and 102. It sees 105 before 103 and 104.
@@ -51,6 +53,15 @@ uv run python -m showcase.recovery
 cargo run --locked --manifest-path foundation-rs/Cargo.toml --example prod_scorecard_bench -- --recovery
 ```
 
+## Reproduce the resilience checks
+
+```sh
+uv run --locked python -m showcase.network_lab
+sh proofs/check.sh
+```
+
+The link simulator runs the Python receiver on 13 deterministic schedules. [Lean 4.19.0](proofs/lean-toolchain) checks the abstract machine and regenerates the [256 cases](proofs/cases.csv) exercised by both language test suites. Use elan or set `LEAN` to the absolute path of the compiler. The tests use the committed cases even without Lean. [Full integration instructions](docs/acceptance-v2.1.md#rerun) also cover the private V2 inputs and two local servers.
+
 ## Integrate a strategy
 
 Use one ordered subscription and one processor per topic and epoch. Dispatch every socket command, including repair requests. Continue feeding incoming frames and timer ticks while a request is in flight. The kernel does no socket I/O. Waiting synchronously for the reply in the receive loop would block collection.
@@ -83,7 +94,13 @@ For live data, supply a freshness policy to the processor. The legacy Python `on
 
 A processor should be initialized with state matching its cursor. Prefer `EventId(epoch, topic, seqnum)` when restoring Python subscriptions and `ProdNetNode::with_cursor` in Rust. Use an explicit zero cursor to require sequence 1 from startup. Python's cursorless live subscription can start at the first observed event. Reset both model and cursor when changing epochs. A sequence number alone cannot establish a valid prior state.
 
-For an asynchronous sink, recheck identity **and age** immediately before committing a decision. Serialize the check with submission if a newer observation can arrive concurrently. The guarantee covers the input known to the node when it makes a decision. Downstream exactly-once execution, durable strategy checkpoints and exchange-level completeness require separate controls.
+For an asynchronous sink, recheck identity **and age** immediately before committing a decision. Serialize the check with submission if a newer observation can arrive concurrently. The guarantee covers the input known to the node when it makes a decision. [AgeBudget](foundation_model/signals.py) in Python and [Rust](foundation-rs/src/signals.rs) checks both bounds of clock uncertainty. Call `current` again on silence or before an effect. Use a watchdog for withdrawal.
+
+Three opt-in components cover different failure boundaries.
+
+- [ContinuousTrades](showcase/continuity.py) verifies a consecutive numeric exchange ID before allocating a delivery sequence. Provide a trusted next ID per stream. Quarantine on a gap and resume from independent evidence. The basic publisher alone cannot detect upstream loss. [Aggregator patch](patches/aggregator.patch) carries IDs and closes an overloaded session.
+- [Checkpoints](showcase/checkpoint.py) atomically commits a serialized strategy snapshot, cursor and optional local decision in SQLite. Use one database per model version. Restore the same cursor into both node and processor. External orders need their own idempotency and writer fencing.
+- For an immutable window use `destination.reconcile_from(source, request, ingested_ns=version)` then `source.reclaim_verified(ack, destination=destination)`. **A bare ACK now returns zero**. See [replication assumptions](docs/global_streaming_egress.md).
 
 ## Storage and measurements
 
@@ -108,4 +125,4 @@ docker compose down
 
 With the standalone Compose executable, use `docker-compose` in place of `docker compose`. To test replication across two dedicated servers, set `CLICKHOUSE_URL` and `STREAMFRONT_TEST_PEER` to distinct disposable endpoints and `REQUIRE_CLICKHOUSE_HTTP=1`, then run pytest.
 
-Read the [V2 acceptance report](docs/acceptance-v2.md) for measured outcomes, differences from the legacy probes, and production blockers. The [protocol notes](foundation_model/README.md) cover bounded recovery, readiness and failure handling. The [regional relay](docs/global_streaming_egress.md), [market data architecture](docs/bloomberg_reverse_engineering.md) and [functional design](docs/fp_category_theory_in_prod.md) notes explain the design choices.
+Compare the [V2 baseline](docs/acceptance-v2.md) and [V2.1 results](docs/acceptance-v2.1.md). The [protocol notes](foundation_model/README.md) cover bounded recovery, readiness and failure handling. The [regional relay](docs/global_streaming_egress.md), [market data architecture](docs/bloomberg_reverse_engineering.md) and [functional design](docs/fp_category_theory_in_prod.md) notes explain the design choices.

@@ -1,0 +1,5 @@
+--- source_check.py
++++ source_check.py
+@@ -50 +50 @@
+-        "vwap_usdt": str(notional / total),
++        "vwap_usdt": str(notional / total) if total else None,

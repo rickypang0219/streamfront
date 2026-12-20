@@ -1,0 +1,31 @@
+diff --git a/src/crypto_aggregator/server.py b/src/crypto_aggregator/server.py
+index f5c5325..90ad410 100644
+--- a/src/crypto_aggregator/server.py
++++ b/src/crypto_aggregator/server.py
+@@ -38,0 +39 @@ def norm_trade(ex, t, recv_ts):
++        "source_id": int(t["id"]) if str(t.get("id", "")).isdecimal() else 0,
+@@ -71,0 +73 @@ class Client:
++        self.failed = False
+@@ -73,0 +76,3 @@ class Client:
++        if self.failed:
++            self.dropped += 1
++            return
+@@ -77 +82,8 @@ class Client:
+-            self.dropped += 1
++            # Invalidate the entire session, including queued but unsent frames.
++            self.failed = True
++            self.dropped += 1 + self.q.qsize()
++            while not self.q.empty():
++                self.q.get_nowait()
++                self.q.task_done()
++            self.q.put_nowait(json.dumps({"type": "gap", "reason": "queue_overflow",
++                                          "discarded": self.dropped}))
+@@ -81 +93,7 @@ class Client:
+-            await self.ws.send(await self.q.get())
++            data = await self.q.get()
++            terminal = self.failed
++            await self.ws.send(data)
++            self.q.task_done()
++            if terminal:
++                await self.ws.close(code=1013, reason="queue_overflow: resync required")
++                return

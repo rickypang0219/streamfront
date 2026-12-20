@@ -23,4 +23,4 @@ pub use net_fsm::{
 };
 pub use sheaf::{BoundedPagedLog, IntervalSet, Sequenced, WarmStore};
 
-pub use signals::{SignalError, SignalModel, SignalProcessor};
+pub use signals::{AgeBudget, SignalError, SignalModel, SignalProcessor};

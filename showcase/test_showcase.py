@@ -122,7 +122,11 @@ def test_clickhouse_warm_store_dedup_tier2_fallback_and_sync_ack() -> None:
     assert [ev.id.seqnum for ev in reply.events] == list(range(1, len(depths) + 1))
 
     # Ack-Before-Drop partition reclamation and IntervalSet uncovered_within EOD check.
-    reclaimed = store.reclaim_verified(SyncAck(1, topic, 30, 5_000))
+    peer = ClickHouseWarmStore(use_http=False)
+    ack = SyncAck(1, topic, 30, 5_000)
+    assert store.reclaim_verified(ack) == 0
+    assert peer.reconcile_from(store, FetchRange(1, topic, 1, 30), ingested_ns=201) == 30
+    reclaimed = store.reclaim_verified(ack, destination=peer)
     assert reclaimed == 30
     assert store.missing_ranges(1, topic, 1, len(depths)) == (FetchRange(1, topic, 1, 30),)
 
@@ -163,7 +167,13 @@ def test_clickhouse_stateless_restart_tier2_recovery_and_reclaim() -> None:
     assert reader_server.warm_fetches == 1
     assert [ev.id.seqnum for ev in reply.events] == list(range(1, total + 1))
 
-    reclaimed = reader_store.reclaim_verified(SyncAck(1, topic, 40, 9_999))
+    peer = ClickHouseWarmStore(table="test_streamfront_verified_copy")
+    peer.truncate()
+    ack = SyncAck(1, topic, 40, 9_999)
+    assert reader_store.reclaim_verified(ack) == 0
+    assert reader_store.reclaim_verified(ack, destination=writer_store) == 0
+    assert peer.reconcile_from(reader_store, FetchRange(1, topic, 1, 40), ingested_ns=2000) == 40
+    reclaimed = reader_store.reclaim_verified(ack, destination=peer)
     assert reclaimed == 40
     assert reader_store.row_count(1, topic) == total - 40
     assert reader_store.missing_ranges(1, topic, 1, total) == (FetchRange(1, topic, 1, 40),)

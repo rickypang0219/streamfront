@@ -1,5 +1,7 @@
 # V2 acceptance report
 
+Archived at `736233f`. The [V2.1 report](acceptance-v2.1.md) supersedes these results and the legacy bare ACK behavior.
+
 **The latest-signal contract passed in Python and Rust. Production release remains blocked.** The unmodified V2 suite passed 48 of 55 rules, up from 20 of 55 in the starting project. These counts describe regression rules, several of which overlap. They do not estimate failure probability.
 
 ## The signal check

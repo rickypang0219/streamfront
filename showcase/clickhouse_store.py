@@ -111,7 +111,14 @@ class ClickHouseWarmStore:
         self._table = table
         self._rows: dict[tuple[int, TopicKey], dict[int, tuple[int, StreamEvent[MarketTick]]]] = {}
         self._coverage: dict[tuple[int, TopicKey], IntervalSet] = {}
+        self._watermarks: dict[tuple[int, TopicKey], int] = {}
         self._http_online = self._probe_and_init_http()
+        if self._http_online:
+            _ = self._http_query(
+                f"CREATE TABLE IF NOT EXISTS {self._table}_reclaimed (origin String, "
+                "exchange String, symbol String, kind String, epoch UInt64, seqnum UInt64) "
+                "ENGINE=MergeTree ORDER BY (origin,exchange,symbol,kind,epoch)"
+            )
 
     @property
     def backend(self) -> str:
@@ -253,6 +260,8 @@ class ClickHouseWarmStore:
     def truncate(self) -> None:
         if self._http_online:
             _ = self._http_query(f"TRUNCATE TABLE IF EXISTS {self._table}")
+            _ = self._http_query(f"TRUNCATE TABLE IF EXISTS {self._table}_reclaimed")
+        self._watermarks.clear()
         self._rows.clear()
         self._coverage.clear()
 
@@ -305,11 +314,16 @@ class ClickHouseWarmStore:
         """Restore a writer's upper bound without reading the whole stream into memory."""
         if self._http_online:
             sql = (
-                f"SELECT max(seqnum) FROM {self._table} "
-                f"WHERE {self._topic_where(epoch, topic)} FORMAT TabSeparated"
+                f"SELECT greatest((SELECT max(seqnum) FROM {self._table} "
+                f"WHERE {self._topic_where(epoch, topic)}), "
+                f"(SELECT max(seqnum) FROM {self._table}_reclaimed "
+                f"WHERE {self._topic_where(epoch, topic)})) FORMAT TabSeparated"
             )
             return int(self._http_query(sql).strip() or "0")
-        return max(self._rows.get((epoch, topic), {}), default=0)
+        return max(
+            self._watermarks.get((epoch, topic), 0),
+            max(self._rows.get((epoch, topic), {}), default=0),
+        )
 
     def coverage(self, epoch: int, topic: TopicKey) -> IntervalSet:
         if self._http_online:
@@ -344,11 +358,19 @@ class ClickHouseWarmStore:
             cov.remove(1, verified_up_to)
         return len(to_delete)
 
+    def _table_id(self) -> str:
+        return self._http_query(
+            "SELECT toString(uuid) FROM system.tables WHERE database=currentDatabase() "
+            f"AND name={_sql_literal(self._table)} FORMAT TabSeparated"
+        ).strip()
+
     def _independent_peer(self, destination: "ClickHouseWarmStore") -> bool:
         if self is destination or self._http_online != destination._http_online:
             return False
         if self._http_online:
-            return (self._endpoint, self._table) != (destination._endpoint, destination._table)
+            left, right = self._table_id(), destination._table_id()
+            unknown = {"", "00000000-0000-0000-0000-000000000000"}
+            return left not in unknown and right not in unknown and left != right
         return self._endpoint is None and destination._endpoint is None
 
     def reconcile_from(
@@ -388,17 +410,35 @@ class ClickHouseWarmStore:
                 return 0
             if any(row != received[row.id.seqnum - start] for row in self.read_range(chunk)):
                 return 0
-        return self.reclaim_verified(ack)
+        return self._drop_prefix(ack)
 
-    def reclaim_verified(self, ack: SyncAck) -> int:
-        """Trusted deletion primitive. Use reclaim_after_verification for remote claims."""
+    def reclaim_verified(
+        self, ack: SyncAck, *, destination: "ClickHouseWarmStore | None" = None
+    ) -> int:
+        """A bare ACK carries no evidence and cannot authorize deletion."""
+        if destination is None:
+            return 0
+        return self.reclaim_after_verification(ack, destination=destination)
+
+    def _drop_prefix(self, ack: SyncAck) -> int:
         if ack.verified_up_to <= 0:
             return 0
         key = (ack.epoch, ack.topic)
         if not self._http_online:
+            self._watermarks[key] = max(
+                self._watermarks.get(key, 0), min(self.latest_seqnum(*key), ack.verified_up_to)
+            )
             return self._reclaim_memory(key, ack.verified_up_to)
         deleted = self._row_count_http(ack.epoch, ack.topic, max_seqnum=ack.verified_up_to)
         if deleted > 0:
+            # Persist the writer cursor first. A crash can leave redundant rows, never a reused ID.
+            _ = self._http_query(
+                f"INSERT INTO {self._table}_reclaimed SELECT origin,exchange,symbol,"
+                f"kind,epoch,max(seqnum) FROM {self._table} "
+                f"WHERE {self._topic_where(ack.epoch, ack.topic)} "
+                f"AND seqnum <= {ack.verified_up_to} "
+                "GROUP BY origin,exchange,symbol,kind,epoch"
+            )
             sql = (
                 f"ALTER TABLE {self._table} DELETE "
                 f"WHERE {self._topic_where(ack.epoch, ack.topic)} "

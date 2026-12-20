@@ -1,0 +1,17 @@
+--- live_check.py
++++ live_check.py
+@@ -15,0 +16,2 @@
++from showcase.continuity import ContinuousTrades
++from showcase.crypto_adaptor import TradeTick
+@@ -74,0 +77,2 @@
++    trades: ContinuousTrades | None = None
++
+@@ -77 +81,7 @@
+-        event = self.publisher.publish_tick(tick)
++        if isinstance(tick, TradeTick):
++            if self.trades is None:
++                self.trades = ContinuousTrades(self.publisher, "BINANCE", SYMBOL, tick.source_id)
++            event = self.trades.receive(json.loads(raw))
++            assert event is not None
++        else:
++            event = self.publisher.publish_tick(tick)

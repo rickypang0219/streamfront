@@ -1,6 +1,7 @@
 """SC-121. Measure the callbacks directly, including a second gap and stale input."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -269,3 +270,33 @@ def test_freshness_is_sampled_after_the_last_update_and_never_retried() -> None:
     assert model.evaluations == []
     assert processor.on_step(_wire(node, 105), node, fresh=True) == (101, 102, 103, 104, 105)
     assert model.evaluations == [105]
+
+
+def test_lean_recovery_vectors() -> None:
+    cases = (Path(__file__).resolve().parents[1] / "proofs/cases.csv").read_text().splitlines()
+    assert len(cases) == len(set(cases)) == 256
+    for line in cases:
+        mask, heard, fresh, head, expected = map(int, line.split(","))
+        node = _node()
+        model = Recorder()
+        processor: SignalProcessor[int, tuple[int, ...]] = SignalProcessor(model)
+        for seq in (101, 102):
+            _ = processor.on_step(_wire(node, seq), node, fresh=True)
+        step = _wire(node, 105)
+        for bit in reversed(range(6)):
+            if mask & (1 << bit):
+                assert not _wire(node, 106 + bit).emitted
+        if heard:
+            hb = WireHeartbeat(Heartbeat(1, TOPIC, 112, 240))
+            assert not node.step(RxWire(1, hb, 240)).emitted
+        for _ in range(10):
+            req = _request(step)
+            step = _respond(node, req, *range(req.range.start, req.range.end + 1))
+            output = processor.on_step(step, node, fresh=bool(fresh))
+            if not step.socket_cmds:
+                break
+            assert output is None
+        assert node.current_head == EventId(1, TOPIC, head)
+        assert model.updates == list(range(101, head + 1))
+        assert model.evaluations == [101, 102] + ([expected] if expected else [])
+        assert processor.on_step(step, node, fresh=True) is None

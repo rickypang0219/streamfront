@@ -1,0 +1,103 @@
+{
+  "scope": "One public perpetual feed, loopback subscriber and local HTTP storage",
+  "rows_received": 2851,
+  "equal_rows": {
+    "DEPTH": 553,
+    "TRADE": 2298
+  },
+  "decision_ns": {
+    "n": 553,
+    "p50_ns": 191500,
+    "p99_ns": 842208,
+    "max_ns": 2445375
+  },
+  "insert_response_ns": {
+    "n": 2851,
+    "p50_ns": 162476000,
+    "p99_ns": 290194375,
+    "max_ns": 292999208
+  },
+  "max_factor_errors": [
+    0.0,
+    1.4551915228366852e-11,
+    1.4551915228366852e-11
+  ],
+  "repaired_rows": {
+    "DEPTH": 80,
+    "TRADE": 187
+  },
+  "storage": {
+    "DEPTH": {
+      "live": 543,
+      "eod": 0,
+      "second_pass": 0,
+      "exact_rows": 543,
+      "source_reclaimed_after_external_check": 543,
+      "live_payload_json_bytes": 155611,
+      "eod_payload_json_bytes": 0
+    },
+    "TRADE": {
+      "live": 0,
+      "eod": 1502,
+      "second_pass": 0,
+      "exact_rows": 1502,
+      "source_reclaimed_after_external_check": 1502,
+      "live_payload_json_bytes": 0,
+      "eod_payload_json_bytes": 304278
+    },
+    "interrupted": {
+      "uncovered": [
+        [
+          6,
+          10
+        ],
+        [
+          21,
+          30
+        ]
+      ],
+      "pulled": 15,
+      "exact": true
+    },
+    "early_ack": {
+      "destination_missing": [
+        [
+          1,
+          4
+        ]
+      ],
+      "ack": 12,
+      "source_deleted": 0,
+      "source_remaining": 12
+    },
+    "conflicting_version": {
+      "coverage_complete": true,
+      "retransmitted": 1,
+      "payload_mismatches": 0
+    }
+  },
+  "restart": {
+    "http_rows_recovered_before_new_publish": 80,
+    "cold_head": 80,
+    "cold_fetch": 80,
+    "cold_next_seq_if_same_epoch": 81,
+    "manually_seeded_next_seq": 81,
+    "old_epoch_count_after_same_epoch_insert": 81,
+    "replaced_original_ids": [],
+    "new_epoch_separate_rows": 1
+  },
+  "pressure": {
+    "queue_limit": 10000,
+    "recovered_head_from_synthetic_log": 10004,
+    "offered": 10004,
+    "vendor_drops": 10003,
+    "collector_gaps_detected": 1,
+    "final_health": "FAULTED",
+    "notice": {
+      "type": "gap",
+      "reason": "queue_overflow",
+      "discarded": 10001
+    },
+    "close_code": 1013
+  }
+}

@@ -472,3 +472,65 @@ fn sample_freshness_after_the_fold_and_never_retry_an_expired_batch() {
     let newer = live(&mut node, 105, 106);
     assert_eq!(processor.on_step(&newer, &node, true), Ok(Some(105)));
 }
+
+#[test]
+fn lean_recovery_vectors() {
+    let cases = include_str!("../../proofs/cases.csv");
+    assert_eq!(cases.lines().count(), 256);
+    for line in cases.lines() {
+        let fields: Vec<u64> = line.split(',').map(|v| v.parse().unwrap()).collect();
+        let &[mask, heartbeat_flag, fresh, head, expected] = fields.as_slice() else {
+            panic!("bad oracle case {line}")
+        };
+        let mut pending = vec![105];
+        pending.extend(
+            (0..6)
+                .rev()
+                .filter(|bit| mask & (1 << bit) != 0)
+                .map(|bit| 106 + bit),
+        );
+        let (mut node, mut processor, mut req) = gap_with_pending(&pending);
+        if heartbeat_flag == 1 {
+            let hb = Heartbeat {
+                topic: BTC,
+                epoch: EPOCH,
+                head_seq: Some(SeqNum(112)),
+                ts_ns: TimestampNs(240),
+            };
+            let step = node.step(240, NodeInput::Wire(WireMsg::Heartbeat { conn: CONN, hb }));
+            assert!(step.emitted.is_empty() && step.cmds.is_empty());
+        }
+        for now in 300..310 {
+            let rows = (req.1.start.0..=req.1.end.0).map(event).collect();
+            let step = respond(&mut node, now, req, rows);
+            let result = processor.on_step(&step, &node, fresh == 1).unwrap();
+            assert_eq!(processor.on_step(&step, &node, true), Ok(None));
+            if step.cmds.is_empty() {
+                break;
+            }
+            assert!(result.is_none());
+            req = fetch(&step);
+        }
+        assert_eq!(node.current_head(), Some(event(head).id), "{line}");
+        assert_eq!(processor.model().updated, (101..=head).collect::<Vec<_>>());
+        let mut decisions = vec![101, 102];
+        if expected != 0 {
+            decisions.push(expected);
+        }
+        assert_eq!(processor.model().evaluated, decisions, "{line}");
+    }
+}
+
+#[test]
+fn sink_rechecks_clock_uncertainty_and_head_during_silence() {
+    let budget = foundation_rs::AgeBudget {
+        max_age_ns: 100,
+        uncertainty_ns: 10,
+    };
+    let id = event(107).id;
+    let fresh = |now| budget.current(id, Some(id), TimestampNs(100), TimestampNs(now));
+    assert!(!fresh(109) && fresh(110) && fresh(190) && !fresh(191));
+    assert!(!budget.current(id, Some(event(108).id), TimestampNs(100), TimestampNs(120)));
+    assert!(!budget.current(id, None, TimestampNs(100), TimestampNs(120)));
+    assert!(!budget.accepts(TimestampNs(i64::MIN), TimestampNs(i64::MAX)));
+}

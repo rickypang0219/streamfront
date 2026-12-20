@@ -1,0 +1,69 @@
+{
+  "scope": "Regression probes only. Passing does not qualify a production deployment.",
+  "rules": {
+    "offline": {
+      "SC121_order": true,
+      "SC121_only_current_tick_active": true,
+      "no_active_before_batch_tail": true,
+      "all_anchored_converged": true,
+      "wrong_topic_not_applied": true,
+      "wrong_epoch_not_applied": true,
+      "no_healthy_below_observed_head": true,
+      "pending_peak_within_capacity": true,
+      "large_chunk_full_recovery": true,
+      "small_chunk_full_recovery": true,
+      "duplicate_ack_does_not_replace_fetch": true,
+      "restart_not_healthy_with_impossible_cursor": true,
+      "crossed_depth_not_active": true,
+      "no_old_quote_reactivation": true,
+      "two_leg_state_invariant": true,
+      "two_leg_signal_invariant": true,
+      "two_leg_history_suppressed": true,
+      "rust_relay_no_epoch_rollback": true,
+      "rust_relay_accepts_external_repair": true,
+      "mock_reclaim_refuses_false_ack": true
+    },
+    "latest_signal": {
+      "collector_stays_active_transform_waits": true,
+      "reference_exactly_one_decision_at_current_head": true,
+      "reference_holds_on_stale_or_pending": true,
+      "python_decides_only_107": true,
+      "python_activates_only_107": true,
+      "python_recovers_correct_sigma": true,
+      "python_tracks_newest_live": true,
+      "python_waits_for_second_gap": true,
+      "python_ignore_duplicates": true,
+      "python_suppresses_when_head_is_newer": true,
+      "rust_decides_only_107": true,
+      "rust_activates_only_107": true,
+      "rust_recovers_state_once": true
+    },
+    "rust_acceptance": {
+      "rust_fault_must_not_advance_cursor_beyond_emissions": true,
+      "rust_ordered_does_not_ignore_head_seen_during_recovery": true,
+      "rust_original_recovery_sequence_has_one_frontier": true,
+      "rust_partial_reply_does_not_release_part_of_the_requested_window": true,
+      "rust_reject_wrong_epoch_inside_repair": true,
+      "rust_reject_wrong_topic_inside_repair": true,
+      "rust_repeated_empty_success_does_not_retry_without_limit": true,
+      "rust_synchronous_client_checks_topic": true,
+      "rust_synchronous_client_limits_overlapping_requests": true,
+      "rust_unordered_network_preserves_late_unique_event": true,
+      "rust_unordered_sync_control_preserves_late_unique_event": true
+    },
+    "recorded_integration": {
+      "fixture_continuous_aggregate_ids": true,
+      "vendor_loss_visible_downstream": true,
+      "loopback_capture_db_equal": true,
+      "loopback_factor_math": true,
+      "control_replay_all_equal": true,
+      "two_stores_no_duplicate_sync": true,
+      "two_stores_partial_repair": true,
+      "http_reclaim_refuses_false_ack": true,
+      "content_conflict_reconciled": true,
+      "cold_server_fetch": true,
+      "no_overwrite_after_unseeded_restart": true
+    }
+  },
+  "failed": []
+}

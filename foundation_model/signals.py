@@ -1,10 +1,27 @@
 """Fold every ordered input. Evaluate the strategy only at the current complete head."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from .core import EmissionMode, Envelope, EventId, StreamHealth, TopicMismatchError
 from .net_fsm import NodeStep, ProdNetNode
+
+
+@dataclass(frozen=True, slots=True)
+class AgeBudget:
+    """Require the entire possible age interval to fit within [0, max_age_ns]."""
+
+    max_age_ns: int
+    uncertainty_ns: int
+
+    def accepts(self, event_ns: int, now_ns: int) -> bool:
+        age = now_ns - event_ns
+        return 0 <= self.uncertainty_ns <= age <= self.max_age_ns - self.uncertainty_ns
+
+    def current(self, identity: EventId, head: EventId | None, event_ns: int, now_ns: int) -> bool:
+        """Recheck at the sink or on a watchdog tick, even if no packets arrive."""
+        return identity == head and self.accepts(event_ns, now_ns)
 
 
 class SignalModel[P, S](Protocol):

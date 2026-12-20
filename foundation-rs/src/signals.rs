@@ -1,6 +1,6 @@
 //! Fold ordered state first. Call the strategy only at a fresh, current head.
 
-use crate::{EmissionMode, Envelope, EventId, NodeStep, ProdNetNode, StreamHealth};
+use crate::{EmissionMode, Envelope, EventId, NodeStep, ProdNetNode, StreamHealth, TimestampNs};
 
 pub trait SignalModel<P> {
     type Signal;
@@ -112,5 +112,30 @@ impl<M> SignalProcessor<M> {
             return Ok(None);
         }
         Ok(Some(self.model.evaluate_signal(tail)))
+    }
+}
+
+/// Check both ends of a clock uncertainty interval, including on a silent feed.
+#[derive(Debug, Clone, Copy)]
+pub struct AgeBudget {
+    pub max_age_ns: u64,
+    pub uncertainty_ns: u64,
+}
+
+impl AgeBudget {
+    pub fn accepts(self, event: TimestampNs, now: TimestampNs) -> bool {
+        let age = i128::from(now.0) - i128::from(event.0);
+        let uncertainty = i128::from(self.uncertainty_ns);
+        age >= uncertainty && age + uncertainty <= i128::from(self.max_age_ns)
+    }
+
+    pub fn current(
+        self,
+        identity: EventId,
+        head: Option<EventId>,
+        event: TimestampNs,
+        now: TimestampNs,
+    ) -> bool {
+        Some(identity) == head && self.accepts(event, now)
     }
 }

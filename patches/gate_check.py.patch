@@ -1,0 +1,21 @@
+--- gate_check.py
++++ gate_check.py
+@@ -57,0 +58,2 @@
++    direct = read(folder,"callbacks.json")
++    py, rs = direct["python"], direct["rust"]
+@@ -68,3 +70,8 @@
+-        "reference_holds_on_stale_or_pending": not data["newer_heartbeat"]["reference_decisions"]
+-        and not data["stale_input"]["reference_decisions"],
+-        "python_decides_only_107": primary["shipped_decisions"] == [107],
++        "reference_holds_on_stale_or_pending": data["newer_heartbeat"]["reference_decisions"] == [109]
++        and not data["stale_input"]["reference_decisions"]
++        and all(t["newer_heartbeat"]["evaluations"] == [109]
++                and t["newer_heartbeat"]["requests"] == [[103,104],[108,109]]
++                and t["stale_input"]["evaluations"] == []
++                and t["stale_input"]["active"] == [] for t in (py,rs)),
++        "python_decides_only_107": py["requested"]["evaluations"] == [107]
++        and py["requested"]["updates"] == list(range(103,108)),
+@@ -80 +87,2 @@
+-        "rust_decides_only_107": rust["decisions"] == [107],
++        "rust_decides_only_107": rs["requested"]["evaluations"] == [107]
++        and rs["requested"]["updates"] == list(range(103,108)),

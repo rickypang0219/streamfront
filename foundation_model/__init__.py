@@ -95,10 +95,11 @@ from .net_fsm import (
     WireReq,
     run_chaos_trial,
 )
-from .signals import DiscontinuousStateError, SignalModel, SignalProcessor
+from .signals import AgeBudget, DiscontinuousStateError, SignalModel, SignalProcessor
 
 __all__ = [
     "Action",
+    "AgeBudget",
     "AdversarialNetwork",
     "BoundedPagedLog",
     "BoundedPendingWindow",

@@ -1,0 +1,41 @@
+--- two_servers.py
++++ two_servers.py
+@@ -30,8 +30,2 @@
+-) -> Batch:
+-    events = []
+-    for req in destination.missing_ranges(1, topic, 1, end):
+-        part = source.read_range(req)
+-        assert len(part) == req.end - req.start + 1
+-        events.extend(part)
+-        _ = destination.insert_batch(part, ingested_ns=11)
+-    return tuple(events)
++) -> int:
++    return destination.reconcile_from(source, FetchRange(1, topic, 1, end), ingested_ns=11)
+@@ -55 +49,3 @@
+-    deleted = source.reclaim_verified(ack)
++    deleted = source.reclaim_verified(ack, destination=destination)
++    assert deleted == len(events)
++    assert source.latest_seqnum(1,topic) == len(events)
+@@ -60,2 +56,2 @@
+-        "eod": len(sync),
+-        "second_pass": len(repeat),
++        "eod": sync,
++        "second_pass": repeat,
+@@ -65 +61 @@
+-        "eod_payload_json_bytes": sum(len(_encode_tick(e.payload).encode()) for e in sync),
++        "eod_payload_json_bytes": sum(len(_encode_tick(e.payload).encode()) for e in events if not live),
+@@ -81 +77 @@
+-    return {"uncovered": missing, "pulled": len(pulled), "exact": True}
++    return {"uncovered": missing, "pulled": pulled, "exact": True}
+@@ -92 +88,3 @@
+-    deleted = source.reclaim_verified(SyncAck(1, topic, len(events), time.time_ns()))
++    early = SyncAck(1, topic, len(events), time.time_ns())
++    assert source.reclaim_verified(early, destination=destination) == 0
++    deleted = source.reclaim_verified(early)
+@@ -111,0 +110 @@
++    assert source.reclaim_verified(SyncAck(1, topic, len(events), time.time_ns()), destination=destination) == 0
+@@ -112,0 +112 @@
++    assert copied == 1 and transfer(source, destination, topic, len(events)) == 0
+@@ -116 +116 @@
+-        "retransmitted": len(copied),
++        "retransmitted": copied,
