@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import subprocess
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import TypedDict
@@ -95,5 +96,5 @@ def verify() -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     LOG.info("%s", json.dumps(verify(), indent=2))

@@ -52,6 +52,14 @@ from .crypto_adaptor import (
 from .quant_mm import MicrostructureMMEngine, MMConfig, QuoteDecision, QuoteStatus
 
 DEFAULT_SCORECARD_PATH = Path(__file__).resolve().parent / "scorecard_python.json"
+LOSSY_NETWORK = ChaosConfig(
+    drop_prob=0.10,
+    dup_prob=0.06,
+    reorder_prob=0.15,
+    disconnect_prob=0.02,
+    blackhole_prob=0.01,
+    fetch_drop_prob=0.08,
+)
 
 
 def _split_capture(
@@ -200,14 +208,6 @@ def evaluate_m2_chaos_dst(
     num_seeds: int = 50,
 ) -> dict[str, object]:
     """M2: 50-seed adversarial chaos DST zero-loss convergence on BTC perpetual fixtures."""
-    chaos = ChaosConfig(
-        drop_prob=0.10,
-        dup_prob=0.06,
-        reorder_prob=0.15,
-        disconnect_prob=0.02,
-        blackhole_prob=0.01,
-        fetch_drop_prob=0.08,
-    )
     seeds_passed = 0
     total_dups = 0
     total_chunks = 0
@@ -215,7 +215,7 @@ def evaluate_m2_chaos_dst(
     total_reconnects = 0
 
     for seed in range(1, num_seeds + 1):
-        ok, node, _ = _run_single_btc_chaos_seed(seed, depths, chaos)
+        ok, node, _ = _run_single_btc_chaos_seed(seed, depths, LOSSY_NETWORK)
         if ok:
             seeds_passed += 1
         tel = node.telemetry
@@ -486,14 +486,6 @@ def evaluate_m7_replay_equivalence(
         if mm_clean.update_state(env):
             clean_decisions.append(mm_clean.evaluate_signal(env))
 
-    chaos = ChaosConfig(
-        drop_prob=0.10,
-        dup_prob=0.06,
-        reorder_prob=0.15,
-        disconnect_prob=0.02,
-        blackhole_prob=0.01,
-        fetch_drop_prob=0.08,
-    )
     mm_chaos = MicrostructureMMEngine(MMConfig(), initial_inventory=-0.5)
     processor: SignalProcessor[MarketTick, QuoteDecision] = SignalProcessor(mm_chaos)
     chaos_decisions: list[QuoteDecision] = []
@@ -503,7 +495,7 @@ def evaluate_m7_replay_equivalence(
             chaos_decisions.append(decision)
 
     ok, _, delivered = _run_single_btc_chaos_seed(
-        7, depths, chaos, pre_connect=True, observe=observe
+        7, depths, LOSSY_NETWORK, pre_connect=True, observe=observe
     )
     clean_by_seq = {d.seqnum: d for d in clean_decisions}
     max_mp_diff = 0.0

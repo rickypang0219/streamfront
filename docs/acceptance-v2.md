@@ -39,6 +39,8 @@ The 44 offline rules were rerun against the new tree. For the other 11, the sour
 - `rust_decides_only_107` unconditionally adds a decision row for every delivered envelope in the probe itself. The new test counts actual calls within the strategy.
 - `reference_holds_on_stale_or_pending` expects zero reference decisions over the entire heartbeat case. The old implementation stopped at 107 even after learning about 109. The repaired node requests 108–109 immediately. It stays silent at 107 and evaluates after 109 arrives. The separate stale case remains silent.
 
+The original Python probe passes the stale flag only to its reference calculation. Its call to the legacy adapter omits `fresh`, so its simulated stale input also produces an active 107 in the legacy history. `SignalProcessor.on_step` requires an explicit freshness decision or predicate. In the direct checks both processors made zero evaluations for stale input.
+
 The six direct callback checks are reported independently. Separate unit tests cover delayed live packets filling the gap without an RPC reply, and an age budget expiring during the state updates. The original results above retain all three failures.
 
 ### Four integration risks
@@ -55,9 +57,10 @@ The new [replication tests](../showcase/test_replication.py) exercise immutable 
 ## Supporting runs
 
 - The original Python controlled fault test converged in 1,000 of 1,000 seeds, with 80,000 ordered events and zero active quotes before the end of a batch. Rust's release benchmark passed 500 of 500 seeds. Each harness has its own fault schedule.
+- Run `uv run --locked python -m showcase.verify_faults` for a separate check of the Python strategy callbacks. Over 1,000 seeds it applied 80,000 books, including 10,440 multi-row batches. Every one of the 38,252 evaluated quotes matched the uninterrupted control. It suppressed 3,193 complete heads marked stale by the test and ignored all 43,332 resubmitted batches. The test marks a head stale when `(sequence + seed) % 13 == 0` to exercise the guard reproducibly. This rule has no trading significance.
 - The 60-second public feed check received 1,223 trades and 492 top-of-book records. All 1,715 matched the local ClickHouse readback. The live test uses a single level. The five-level factor test uses the archived books.
 - Restarting a disposable ClickHouse instance and constructing a fresh server restored 80 rows. Publishing in the same epoch allocated 81, with no overwritten original IDs.
-- The V2-compatible legacy observations retain per-event history. The primary signal processor holds one cursor plus strategy state. The caller is responsible for bounding any downstream queues and retained outputs.
+- The V2-compatible legacy observations retain per-event history. The primary signal processor holds one cursor plus strategy state. The caller is responsible for bounding any downstream queues and retained outputs. With 20,000 rows written in 40 HTTP batches, the batch consumer retained zero history rows. `tracemalloc` measured about 26 KB of retained Python allocations at the final checkpoint, compared with 8.2 MB with the legacy history. These measurements exclude native allocations and database memory.
 - The legacy metric name `M6_zero_ns_quote_pull` remains for compatibility. The check establishes a synchronous withdrawal transition. It provides no measurement of exchange cancellation latency.
 
 The tests exercise logical ordering and decision gating. They do not certify a WAN latency budget, exchange recovery protocol, strategy profitability, order execution or live trading safety.

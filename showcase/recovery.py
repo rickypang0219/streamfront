@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sys
 from dataclasses import asdict, dataclass
 from typing import override
 
@@ -173,5 +174,5 @@ def measure() -> dict[str, Trace]:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     LOG.info("%s", json.dumps({k: asdict(v) for k, v in measure().items()}, indent=2))

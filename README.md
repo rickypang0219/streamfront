@@ -35,11 +35,14 @@ Use Python 3.12 or later and a Rust toolchain with Cargo and edition 2024 suppor
 ```sh
 uv sync --locked
 uv run --locked python -m showcase.verify
+uv run --locked python -m showcase.verify_faults
 uv run --locked pytest -q
 cargo test --locked --all-targets --manifest-path foundation-rs/Cargo.toml
 ```
 
 [`showcase.verify`](showcase/verify.py) runs six scenarios in both languages. It records the two callbacks independently, compares each recovered quote with uninterrupted input, and checks cross-language values within an absolute tolerance of `1e-8`. It exits unsuccessfully on a failed assertion. Run with assertions enabled.
+
+[`showcase.verify_faults`](showcase/verify_faults.py) also drives 1,000 Python streams through loss, reordering and disconnects. It expires selected inputs and submits every emitted batch twice. It checks the number of strategy calls and compares each fresh result with uninterrupted delivery. Both verification commands write JSON to standard output.
 
 The default fixture is [synthetic](showcase/data/btc_perps_synthetic.jsonl). Rebuild it with `uv run python -m showcase.generate_fixture`. To run the same checks on a local capture with 80 depth records and 150 trades in the [adaptor format](showcase/crypto_adaptor.py), set `STREAMFRONT_CAPTURE` to its absolute JSONL path. Keep raw recordings outside Git.
 
@@ -75,6 +78,8 @@ The application supplies the clock, freshness policy, dispatcher and output sink
 | `evaluate_signal(env)` | Read the completed state and compute a decision tagged with its input identity. |
 | `SignalProcessor.on_step` | Reject a skipped state update, ignore repeated rows and check the batch tail against the healthy node's current head. |
 | `on_health_change` in the example | Permit withdrawal separately from strategy evaluation. Returning to healthy cannot price an old book. |
+
+For live data, supply a freshness policy to the processor. The legacy Python `on_envelope` method defaults to `fresh=True`, assumes its input is ordered and retains every diagnostic observation. It cannot see a newer head on the network node.
 
 A processor should be initialized with state matching its cursor. Prefer `EventId(epoch, topic, seqnum)` when restoring Python subscriptions and `ProdNetNode::with_cursor` in Rust. Use an explicit zero cursor to require sequence 1 from startup. Python's cursorless live subscription can start at the first observed event. Reset both model and cursor when changing epochs. A sequence number alone cannot establish a valid prior state.
 
