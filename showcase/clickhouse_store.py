@@ -1,5 +1,6 @@
 """ClickHouse ReplacingMergeTree WarmStore conforming to foundation_model.WarmStore."""
 
+import hashlib
 import json
 import os
 import re
@@ -83,6 +84,10 @@ class ReplicationError(RuntimeError):
     """Inconsistent history or an unverifiable destination."""
 
 
+class ClickHouseUnavailableError(RuntimeError):
+    """A configured ClickHouse endpoint did not answer; refusing to buffer in RAM silently."""
+
+
 class ClickHouseWarmStore:
     """Two-mode ClickHouse WarmStore (HTTP :8123 or isomorphic in-memory ReplacingMergeTree)."""
 
@@ -93,6 +98,7 @@ class ClickHouseWarmStore:
         use_http: bool = True,
         timeout_s: float = 2.0,
         table: str = CLICKHOUSE_TABLE,
+        allow_memory_fallback: bool = False,
     ) -> None:
         resolved = (
             (
@@ -113,6 +119,9 @@ class ClickHouseWarmStore:
         self._coverage: dict[tuple[int, TopicKey], IntervalSet] = {}
         self._watermarks: dict[tuple[int, TopicKey], int] = {}
         self._http_online = self._probe_and_init_http()
+        if self._endpoint is not None and not self._http_online and not allow_memory_fallback:
+            message = "configured ClickHouse endpoint is unreachable"
+            raise ClickHouseUnavailableError(message)
         if self._http_online:
             _ = self._http_query(
                 f"CREATE TABLE IF NOT EXISTS {self._table}_reclaimed (origin String, "
@@ -247,6 +256,29 @@ class ClickHouseWarmStore:
             if row is not None:
                 out.append(row[1])
         return tuple(out)
+
+    def range_digest(self, request: FetchRange) -> tuple[str, int, int]:
+        """(scheme, row count, sum of per-row hashes mod 2**64), computed where the rows live."""
+        if self._http_online:
+            raw = self._http_query(
+                f"SELECT count(), sum(cityHash64(seqnum, ts_ns, payload_json)) FROM {self._table} "
+                f"FINAL WHERE {self._topic_where(request.epoch, request.topic)} "
+                f"AND seqnum BETWEEN {request.start} AND {request.end} FORMAT TabSeparated"
+            )
+            count, digest = raw.split()
+            return "clickhouse-cityhash64-sum", int(count), int(digest)
+        bucket = self._rows.get((request.epoch, request.topic), {})
+        rows = [bucket[s][1] for s in range(request.start, request.end + 1) if s in bucket]
+        digest = 0
+        for row in rows:
+            canonical = json.dumps([row.id.seqnum, row.ts_ns, _encode_tick(row.payload)])
+            h = hashlib.blake2b(canonical.encode("utf-8"), digest_size=8).digest()
+            digest = (digest + int.from_bytes(h, "little")) % (1 << 64)
+        return "python-blake2b8-sum", len(rows), digest
+
+    def _digests_match(self, other: "ClickHouseWarmStore", chunk: FetchRange) -> bool:
+        mine = self.range_digest(chunk)
+        return mine[1] == chunk.end - chunk.start + 1 and mine == other.range_digest(chunk)
 
     def _topic_where(self, epoch: int, topic: TopicKey) -> str:
         return (
@@ -383,6 +415,8 @@ class ClickHouseWarmStore:
         copied = 0
         for start in range(request.start, request.end + 1, 1024):
             chunk = FetchRange(request.epoch, request.topic, start, min(request.end, start + 1023))
+            if source._digests_match(self, chunk):
+                continue
             rows = source.read_range(chunk)
             if len(rows) != chunk.end - start + 1:
                 message = "authoritative range is incomplete"
@@ -400,11 +434,13 @@ class ClickHouseWarmStore:
     def reclaim_after_verification(
         self, ack: SyncAck, *, destination: "ClickHouseWarmStore"
     ) -> int:
-        """Verify the destination prefix and compare every retained source row before deletion."""
+        """Verify every destination chunk (digest, else row by row) before deletion."""
         if ack.verified_up_to <= 0 or not self._independent_peer(destination):
             return 0
         for start in range(1, ack.verified_up_to + 1, 1024):
             chunk = FetchRange(ack.epoch, ack.topic, start, min(ack.verified_up_to, start + 1023))
+            if self._digests_match(destination, chunk):
+                continue
             received = destination.read_range(chunk)
             if len(received) != chunk.end - start + 1:
                 return 0
