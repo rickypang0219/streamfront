@@ -213,9 +213,11 @@ def test_bound_cursor_rejects_epoch_change_despite_larger_server_head() -> None:
     _ = node.step(Tick(0))
     _ = node.step(ConnOpened(1, 1))
     mismatch = node.step(RxWire(1, SubAck(2, TOPIC, 110), 2))
-    assert mismatch.health is StreamHealth.FAULTED
+    # Epoch change is a rollover: the epoch-1 cursor is dropped and epoch 2 replays from seq 1.
+    assert mismatch.health is StreamHealth.SYNCING
+    assert _request(mismatch).range == FetchRange(2, TOPIC, 1, 110)
     assert node.current_head is None
-    assert node.last_seq == 100
+    assert node.last_seq == 0
 
 
 def test_explicit_zero_cursor_fetches_a_missing_initial_prefix() -> None:

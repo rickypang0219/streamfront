@@ -26,6 +26,7 @@ from .core import (
     TopicKey,
     TopicMismatchError,
     WarmStore,
+    fresh_epoch,
 )
 from .model import (
     Action,
@@ -190,5 +191,6 @@ __all__ = [
     "WireHeartbeat",
     "WireMsg",
     "WireReq",
+    "fresh_epoch",
     "run_chaos_trial",
 ]
