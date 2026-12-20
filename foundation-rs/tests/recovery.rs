@@ -776,3 +776,31 @@ fn s5_start_at_head_fetches_nothing_and_anchors_once() {
 fn s6_fresh_epoch_is_non_zero() {
     assert_ne!(Epoch::fresh(), Epoch(0));
 }
+
+#[test]
+fn older_epoch_faults_and_older_live_frames_are_ignored() {
+    let mut node = start(Policy::Ordered, Some(SeqNum(0)));
+    let _ = live(&mut node, 1, 3);
+    let zombie = node.step(
+        4,
+        NodeInput::Wire(WireMsg::Event {
+            conn: CONN,
+            event: event_in(Epoch(0), 2),
+        }),
+    );
+    assert!(zombie.cmds.is_empty() && zombie.emitted.is_empty());
+    assert_eq!(zombie.health, StreamHealth::Healthy);
+
+    let _ = node.step(5, NodeInput::SocketClosed { conn: CONN });
+    let (conn, open) = connect(&mut node, 100_000_000);
+    let stale = sub_ack(
+        &mut node,
+        100_000_002,
+        conn,
+        &open,
+        Epoch(0),
+        Some(SeqNum(9)),
+    );
+    assert_eq!(stale.health, StreamHealth::Faulted);
+    assert!(stale.emitted.is_empty());
+}

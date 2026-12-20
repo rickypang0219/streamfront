@@ -742,6 +742,11 @@ impl<P> TopicSyncFsm<P> {
             self.telemetry.stale_req_dropped = self.telemetry.stale_req_dropped.saturating_add(1);
             return TopicSyncStep::empty();
         }
+        if self.epoch.is_some_and(|e| epoch < e) {
+            // Epochs only move forward (`Epoch::fresh` is a clock): an older one is a stale publisher.
+            self.fault(GapReason::EpochMismatch);
+            return TopicSyncStep::empty();
+        }
         let mut gap = None;
         if self.epoch.is_some_and(|e| e != epoch) {
             // Publisher restarted with a new epoch: old-epoch rows and cursor are meaningless.
@@ -797,10 +802,12 @@ impl<P> TopicSyncFsm<P> {
         &mut self,
         now_ns: i64,
         conn: ConnGen,
+        frame_epoch: Epoch,
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
         self.telemetry.stale_req_dropped = self.telemetry.stale_req_dropped.saturating_add(1);
-        if self.state == TopicState::Subscribing {
+        // A frame from an older epoch is a zombie; only a newer one warrants a re-handshake.
+        if self.state == TopicState::Subscribing || self.epoch.is_some_and(|e| frame_epoch < e) {
             return TopicSyncStep::empty();
         }
         self.on_connected(now_ns, conn, alloc_req)
@@ -814,7 +821,7 @@ impl<P> TopicSyncFsm<P> {
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
         if self.epoch.is_some_and(|e| e != event.id.epoch) {
-            return self.resubscribe(now_ns, conn, alloc_req);
+            return self.resubscribe(now_ns, conn, event.id.epoch, alloc_req);
         }
         let epoch = *self.epoch.get_or_insert(event.id.epoch);
         let seq = event.id.seqnum;
@@ -844,6 +851,7 @@ impl<P> TopicSyncFsm<P> {
             && seq <= fetch.range.end
             && (fetch.range.start.0..=fetch.range.end.0).all(|n| self.pending.contains(SeqNum(n)))
         {
+            self.consecutive_timeouts = 0;
             let batch = repair::extend(
                 Vec::new(),
                 &mut self.pending.buf,
@@ -896,7 +904,7 @@ impl<P> TopicSyncFsm<P> {
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
         if self.epoch.is_some_and(|e| e != hb.epoch) {
-            return self.resubscribe(now_ns, conn, alloc_req);
+            return self.resubscribe(now_ns, conn, hb.epoch, alloc_req);
         }
         let epoch = *self.epoch.get_or_insert(hb.epoch);
         if self.policy == Policy::Ordered

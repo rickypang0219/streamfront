@@ -208,7 +208,7 @@ def test_minimal_client_evaluates_on_the_repair_step_without_waiting_for_108() -
     assert evaluations == [tuple(range(101, 108))]
 
 
-def test_bound_cursor_rejects_epoch_change_despite_larger_server_head() -> None:
+def test_bound_cursor_is_not_carried_into_a_new_epoch() -> None:
     node = ProdNetNode[int](TOPIC, cursor=EventId(1, TOPIC, 100))
     _ = node.step(Tick(0))
     _ = node.step(ConnOpened(1, 1))

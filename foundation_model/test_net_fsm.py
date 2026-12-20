@@ -388,3 +388,27 @@ def test_from_head_cold_subscribe_skips_history_and_does_not_reanchor() -> None:
 
 def test_fresh_epoch_is_an_int() -> None:
     assert isinstance(fresh_epoch(), int)
+
+
+def test_cursorless_subscribe_fetches_a_lost_first_frame() -> None:
+    node = _subscribed(None)
+    _ = node.step(RxWire(1, SubAck(1, TOPIC_A, 0), 20))
+    step = node.step(RxWire(1, WireEvent(_ev(TOPIC_A, 2, 2, 2)), 30))  # seq 1 lost
+    assert step.emitted == ()
+    assert _fetch(step).range == FetchRange(1, TOPIC_A, 1, 1)
+
+
+def test_older_epoch_faults_and_older_live_frames_are_ignored() -> None:
+    node = _subscribed(EventId(2, TOPIC_A, 0))
+    _ = node.step(RxWire(1, SubAck(2, TOPIC_A, 0), 20))
+    _ = node.step(RxWire(1, WireEvent(_ev(TOPIC_A, 1, 1, 1, epoch=2)), 30))
+    zombie = node.step(RxWire(1, WireEvent(_ev(TOPIC_A, 2, 2, 2, epoch=1)), 40))
+    assert (zombie.socket_cmds, zombie.emitted, zombie.health) == ((), (), StreamHealth.HEALTHY)
+
+    _ = node.step(ConnClosed(1, 50))
+    _ = node.step(Tick(100))
+    _ = node.step(ConnOpened(2, 110))
+    stale = node.step(RxWire(2, SubAck(1, TOPIC_A, 9), 120))
+    assert stale.health is StreamHealth.FAULTED
+    assert stale.gap is not None
+    assert stale.gap.reason is GapReason.EPOCH_MISMATCH

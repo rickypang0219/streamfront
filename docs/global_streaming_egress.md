@@ -13,7 +13,7 @@ A meaningful test measures actual bytes sent, duplicate bytes, on-demand fetches
 An interval set answers which IDs exist. An incorrect payload can occupy a correct ID. For a closed, immutable window the [ClickHouse example](../showcase/clickhouse_store.py) provides two operations.
 
 1. Call `destination.reconcile_from(source, request, ingested_ns=version)`. The source is authoritative. Only missing or unequal rows are written. The caller supplies a newer replacement version. The method verifies the readback.
-2. Call `source.reclaim_after_verification(ack, destination=destination)`. It checks the destination prefix and compares every retained source row before allowing the deletion primitive.
+2. Call `source.reclaim_after_verification(ack, destination=destination)`. It checks that the destination holds the whole prefix and that its content matches every retained source row, by chunk digest or row by row, before allowing the deletion primitive.
 
 The verification pass works in chunks of at most 1,024 records. Each store first computes a row count and a digest for the chunk itself, so matching chunks cost one small query per side. Only chunks whose digests differ are read row by row, and that read traffic must be counted in a WAN design. Independent stores, immutable closed ranges and an external writer fence are application assumptions. This example has no distributed lock, consensus layer or atomic cross-store delete.
 

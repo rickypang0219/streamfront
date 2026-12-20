@@ -580,9 +580,10 @@ class TopicSyncFsm[P]:
             return None
         if epoch == self._epoch:
             return None
-        # Live frame from another epoch: drop it and re-handshake; the SubAck rolls the epoch.
+        # Live frame from another epoch: drop it. A newer one triggers a re-handshake whose
+        # SubAck rolls the epoch; an older one is a zombie.
         self._counters.stale_req_dropped += 1
-        if isinstance(self._mode, SubscribingMode):
+        if epoch < self._epoch or isinstance(self._mode, SubscribingMode):
             return SyncStepResult()
         return SyncStepResult(reqs=self.on_transport_up(now_ns))
 
@@ -599,6 +600,9 @@ class TopicSyncFsm[P]:
             self._counters.stale_req_dropped += 1
             return SyncStepResult()
         gap = None
+        if self._epoch is not None and ack.epoch < self._epoch:
+            # Epochs only move forward (fresh_epoch is a clock): an older one is a stale publisher.
+            return self._fault(self._last_seq + 1, GapReason.EPOCH_MISMATCH)
         if self._epoch is not None and ack.epoch != self._epoch:
             # Source restarted: drop old-epoch state and start the new epoch from seq 1 (or head).
             self._pending.clear()
@@ -613,6 +617,8 @@ class TopicSyncFsm[P]:
             return SyncStepResult(gap=gap)
         if self._from_head and not self._anchored:
             self._anchor_at_head(ack.latest_seqnum)
+        # The first SubAck anchors a cursorless topic: a lost first frame is fetched, not skipped.
+        self._anchored = True
         self._observed_head = max(self._observed_head, ack.latest_seqnum)
         return replace(self._drain_pending(now_ns, anchored=True), gap=gap)
 
@@ -645,6 +651,7 @@ class TopicSyncFsm[P]:
             chunk = self._mode.chunk_range
             if event.id.seqnum > chunk.end or not self._pending.covers(chunk):
                 return SyncStepResult()
+            self._timeouts = 0
             return self._drain_pending(now_ns, anchored=True, recovering=True)
         return self._drain_pending(now_ns)
 
