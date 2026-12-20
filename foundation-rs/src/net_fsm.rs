@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::domain::{
     EmissionMode, Envelope, Epoch, FetchRange, FetchReply, GapReason, Heartbeat, Policy, SeqNum,
-    StreamEvent, StreamHealth, TimestampNs, TopicKey,
+    StreamEvent, StreamGap, StreamHealth, TimestampNs, TopicKey,
 };
 use crate::{EventId, IntervalSet, repair};
 
@@ -171,6 +171,7 @@ pub struct SyncTelemetry {
     pub fetch_retries: u64,
     pub reconnects: u64,
     pub peak_pending_len: usize,
+    pub time_regressions: u64,
 }
 
 /// Box 1: Connection lifecycle, `ConnGen` isolation, exponential backoff, and liveness TTL.
@@ -424,6 +425,7 @@ struct TopicSyncStep<P> {
     reqs: Vec<WireReq>,
     emitted: Vec<Envelope<P>>,
     force_reconnect: bool,
+    gap: Option<StreamGap>,
 }
 
 impl<P> TopicSyncStep<P> {
@@ -432,6 +434,7 @@ impl<P> TopicSyncStep<P> {
             reqs: Vec::new(),
             emitted: Vec::new(),
             force_reconnect: false,
+            gap: None,
         }
     }
 }
@@ -453,6 +456,8 @@ pub struct TopicSyncFsm<P> {
     in_flight_fetch: Option<InFlightFetch>,
     fault_reason: Option<GapReason>,
     telemetry: SyncTelemetry,
+    consecutive_timeouts: u32,
+    from_head: bool,
 }
 
 impl<P> TopicSyncFsm<P> {
@@ -473,6 +478,8 @@ impl<P> TopicSyncFsm<P> {
             in_flight_fetch: None,
             fault_reason: None,
             telemetry: SyncTelemetry::default(),
+            consecutive_timeouts: 0,
+            from_head: false,
         }
     }
 
@@ -553,6 +560,7 @@ impl<P> TopicSyncFsm<P> {
         self.in_flight_sub = None;
         self.in_flight_fetch = None;
         self.fault_reason = None;
+        self.consecutive_timeouts = 0;
     }
 
     fn fault(&mut self, reason: GapReason) {
@@ -583,8 +591,7 @@ impl<P> TopicSyncFsm<P> {
                 topic: self.topic,
                 from_seq: self.delivered_up_to,
             }],
-            emitted: Vec::new(),
-            force_reconnect: false,
+            ..TopicSyncStep::empty()
         }
     }
 
@@ -650,17 +657,24 @@ impl<P> TopicSyncFsm<P> {
             return self.on_connected(now_ns, conn, alloc_req);
         }
         let mut step = TopicSyncStep::empty();
+        // RFC 6298 §5.5: back off per consecutive timeout so a slow link's replies can land.
+        let timeout_ns = self
+            .cfg
+            .fetch_timeout_ns
+            .saturating_mul(1 << self.consecutive_timeouts.min(6));
         if self.state == TopicState::Subscribing
             && let Some((_, sent_at)) = self.in_flight_sub
-            && now_ns.saturating_sub(sent_at) >= self.cfg.fetch_timeout_ns
+            && now_ns.saturating_sub(sent_at) >= timeout_ns
         {
+            self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
             step.force_reconnect = true;
             return step;
         }
         if self.state == TopicState::CatchingUp
             && let Some(mut inflight) = self.in_flight_fetch
-            && now_ns.saturating_sub(inflight.sent_at_ns) >= self.cfg.fetch_timeout_ns
+            && now_ns.saturating_sub(inflight.sent_at_ns) >= timeout_ns
         {
+            self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
             if inflight.retries < self.cfg.max_fetch_retries {
                 inflight.retries += 1;
                 inflight.req_id = alloc_req();
@@ -701,8 +715,8 @@ impl<P> TopicSyncFsm<P> {
             } => self.handle_sub_ack(now_ns, conn, req_id, epoch, head_seq, alloc_req),
             WireMsg::Event { event, .. } => self.handle_event(now_ns, conn, event, alloc_req),
             WireMsg::Heartbeat { hb, .. } => self.handle_heartbeat(now_ns, conn, hb, alloc_req),
-            WireMsg::FetchReply { req_id, reply, .. } => {
-                self.handle_fetch_reply(now_ns, conn, req_id, reply, alloc_req)
+            WireMsg::FetchReply { reply, .. } => {
+                self.handle_fetch_reply(now_ns, conn, reply, alloc_req)
             }
         }
     }
@@ -728,15 +742,33 @@ impl<P> TopicSyncFsm<P> {
             self.telemetry.stale_req_dropped = self.telemetry.stale_req_dropped.saturating_add(1);
             return TopicSyncStep::empty();
         }
+        let mut gap = None;
         if self.epoch.is_some_and(|e| e != epoch) {
-            self.fault(GapReason::EpochMismatch);
-            return TopicSyncStep::empty();
+            // Publisher restarted with a new epoch: old-epoch rows and cursor are meaningless.
+            self.pending.clear();
+            self.delivered_up_to = None;
+            self.observed_head = SeqNum(0);
+            self.last_ts_ns = None;
+            self.seen = IntervalSet::new();
+            gap = Some(StreamGap {
+                topic: self.topic,
+                reason: GapReason::EpochRollover,
+                expected_seq: Some(SeqNum(1)),
+                got_seq: None,
+            });
         }
         self.epoch = Some(epoch);
         self.in_flight_sub = None;
+        self.consecutive_timeouts = 0;
 
+        let mut step = TopicSyncStep::empty();
         if self.policy == Policy::Ordered {
-            if let Some(head) = head_seq {
+            if self.from_head && self.delivered_up_to.is_none() {
+                let head = head_seq.unwrap_or(SeqNum(0));
+                self.delivered_up_to = Some(head);
+                self.observed_head = head;
+                self.pending.buf = self.pending.buf.split_off(&head.next());
+            } else if let Some(head) = head_seq {
                 if self.delivered_up_to.is_some_and(|seq| seq > head) {
                     self.fault(GapReason::CursorAhead);
                     return TopicSyncStep::empty();
@@ -744,11 +776,33 @@ impl<P> TopicSyncFsm<P> {
                 self.observed_head = self.observed_head.max(head);
             }
             let next = self.next_expected_seq();
-            let batch = repair::extend(Vec::new(), &mut self.pending.buf, next, self.last_ts_ns);
-            return self.finish_recovery(now_ns, conn, epoch, batch, alloc_req);
+            let batch = repair::extend(
+                Vec::new(),
+                &mut self.pending.buf,
+                next,
+                self.last_ts_ns,
+                false,
+            );
+            step = self.finish_recovery(now_ns, conn, epoch, batch, alloc_req);
+        } else {
+            self.state = TopicState::Live;
         }
-        self.state = TopicState::Live;
-        TopicSyncStep::empty()
+        step.gap = gap;
+        step
+    }
+
+    /// A live frame from another epoch: drop it and re-handshake to learn the current epoch.
+    fn resubscribe(
+        &mut self,
+        now_ns: i64,
+        conn: ConnGen,
+        alloc_req: &mut impl FnMut() -> ReqId,
+    ) -> TopicSyncStep<P> {
+        self.telemetry.stale_req_dropped = self.telemetry.stale_req_dropped.saturating_add(1);
+        if self.state == TopicState::Subscribing {
+            return TopicSyncStep::empty();
+        }
+        self.on_connected(now_ns, conn, alloc_req)
     }
 
     fn handle_event(
@@ -759,8 +813,7 @@ impl<P> TopicSyncFsm<P> {
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
         if self.epoch.is_some_and(|e| e != event.id.epoch) {
-            self.fault(GapReason::EpochMismatch);
-            return TopicSyncStep::empty();
+            return self.resubscribe(now_ns, conn, alloc_req);
         }
         let epoch = *self.epoch.get_or_insert(event.id.epoch);
         let seq = event.id.seqnum;
@@ -790,8 +843,13 @@ impl<P> TopicSyncFsm<P> {
             && seq <= fetch.range.end
             && (fetch.range.start.0..=fetch.range.end.0).all(|n| self.pending.contains(SeqNum(n)))
         {
-            let batch =
-                repair::extend(Vec::new(), &mut self.pending.buf, expected, self.last_ts_ns);
+            let batch = repair::extend(
+                Vec::new(),
+                &mut self.pending.buf,
+                expected,
+                self.last_ts_ns,
+                false,
+            );
             return self.finish_recovery(now_ns, conn, epoch, batch, alloc_req);
         }
         TopicSyncStep::empty()
@@ -815,12 +873,10 @@ impl<P> TopicSyncFsm<P> {
     }
 
     fn emit_live(&mut self, event: StreamEvent<P>) -> TopicSyncStep<P> {
-        if self.policy != Policy::Unordered && self.last_ts_ns.is_some_and(|ts| event.ts_ns < ts) {
-            self.fault(GapReason::NonMonotoneTime);
-            return TopicSyncStep::empty();
+        if self.policy != Policy::Unordered {
+            self.observe_ts(event.ts_ns);
         }
         self.delivered_up_to = self.delivered_up_to.max(Some(event.id.seqnum));
-        self.last_ts_ns = Some(event.ts_ns);
         self.telemetry.frames_emitted_live = self.telemetry.frames_emitted_live.saturating_add(1);
         TopicSyncStep {
             emitted: vec![Envelope {
@@ -839,8 +895,7 @@ impl<P> TopicSyncFsm<P> {
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
         if self.epoch.is_some_and(|e| e != hb.epoch) {
-            self.fault(GapReason::EpochMismatch);
-            return TopicSyncStep::empty();
+            return self.resubscribe(now_ns, conn, alloc_req);
         }
         let epoch = *self.epoch.get_or_insert(hb.epoch);
         if self.policy == Policy::Ordered
@@ -863,16 +918,35 @@ impl<P> TopicSyncFsm<P> {
         &mut self,
         now_ns: i64,
         conn: ConnGen,
-        req_id: ReqId,
         reply: FetchReply<P>,
         alloc_req: &mut impl FnMut() -> ReqId,
     ) -> TopicSyncStep<P> {
-        let Some(fetch) = self.in_flight_fetch.filter(|f| f.req_id == req_id) else {
+        // Match by range, not req_id: on a slow link the reply to an earlier try is still valid.
+        let Some(fetch) = self.in_flight_fetch.filter(|f| {
+            self.state == TopicState::CatchingUp
+                && (f.range.epoch, f.range.topic, f.range.start, f.range.end)
+                    == (reply.epoch, reply.topic, reply.start, reply.end)
+        }) else {
             self.telemetry.stale_req_dropped = self.telemetry.stale_req_dropped.saturating_add(1);
             return TopicSyncStep::empty();
         };
-        let batch = repair::stage(fetch.range, reply, &mut self.pending.buf, self.last_ts_ns);
+        self.consecutive_timeouts = 0;
+        let batch = repair::stage(
+            fetch.range,
+            reply,
+            &mut self.pending.buf,
+            self.last_ts_ns,
+            false,
+        );
         self.finish_recovery(now_ns, conn, fetch.range.epoch, batch, alloc_req)
+    }
+
+    /// Accept time regressions in seq order (night-session dates, NTP steps); count them.
+    fn observe_ts(&mut self, ts: TimestampNs) {
+        if self.last_ts_ns.is_some_and(|last| ts < last) {
+            self.telemetry.time_regressions = self.telemetry.time_regressions.saturating_add(1);
+        }
+        self.last_ts_ns = self.last_ts_ns.max(Some(ts));
     }
 
     fn finish_recovery(
@@ -890,9 +964,11 @@ impl<P> TopicSyncFsm<P> {
                 return TopicSyncStep::empty();
             }
         };
+        for event in &events {
+            self.observe_ts(event.ts_ns);
+        }
         if let Some(last) = events.last() {
             self.delivered_up_to = Some(last.id.seqnum);
-            self.last_ts_ns = Some(last.ts_ns);
         }
         self.in_flight_fetch = None;
         let mut step = TopicSyncStep::empty();
@@ -937,6 +1013,8 @@ pub struct NodeStep<P> {
     pub cmds: Vec<SocketCmd>,
     pub emitted: Vec<Envelope<P>>,
     pub health: StreamHealth,
+    /// Epoch rollover seen in this step (faults stay in `health`).
+    pub gap: Option<StreamGap>,
 }
 
 /// Single-topic production network node combining `TransportSessionFsm` and `TopicSyncFsm`.
@@ -951,6 +1029,14 @@ impl<P> ProdNetNode<P> {
     pub fn new(cfg: NetConfig, topic: TopicKey, policy: Policy) -> Self {
         let mut mux = NetTopicMux::new(cfg);
         mux.register(topic, policy, None);
+        Self { mux, topic }
+    }
+
+    /// Cursorless ORDERED subscription that starts at the publisher's head instead of seq 1.
+    #[must_use]
+    pub fn starting_at_head(cfg: NetConfig, topic: TopicKey, policy: Policy) -> Self {
+        let mut mux = NetTopicMux::new(cfg);
+        mux.register_at_head(topic, policy);
         Self { mux, topic }
     }
 
@@ -1040,6 +1126,7 @@ impl<P> ProdNetNode<P> {
             cmds: mux_step.cmds,
             emitted: mux_step.emitted,
             health: self.health(),
+            gap: mux_step.gaps.first().copied(),
         }
     }
 }
@@ -1050,6 +1137,8 @@ pub struct MuxStep<P> {
     pub cmds: Vec<SocketCmd>,
     pub emitted: Vec<Envelope<P>>,
     pub overall_health: StreamHealth,
+    /// Epoch rollovers seen in this step (faults stay in `overall_health`).
+    pub gaps: Vec<StreamGap>,
 }
 
 /// Multiplexes N independent `TopicSyncFsm`s over 1 shared `TransportSessionFsm`.
@@ -1082,6 +1171,18 @@ impl<P> NetTopicMux<P> {
             Some((epoch, seq)) => TopicSyncFsm::with_cursor(self.cfg, topic, policy, epoch, seq),
             None => TopicSyncFsm::new(self.cfg, topic, policy),
         };
+        self.topics.insert(topic, fsm);
+        self.topic_order.push(topic);
+    }
+
+    /// Like `register(topic, policy, None)`, but an ORDERED topic skips history: the first
+    /// `SubAck` (and every epoch rollover) anchors the cursor at the announced head.
+    pub fn register_at_head(&mut self, topic: TopicKey, policy: Policy) {
+        if self.topics.contains_key(&topic) {
+            return;
+        }
+        let mut fsm = TopicSyncFsm::new(self.cfg, topic, policy);
+        fsm.from_head = true;
         self.topics.insert(topic, fsm);
         self.topic_order.push(topic);
     }
@@ -1149,6 +1250,7 @@ impl<P> NetTopicMux<P> {
             agg.fetch_retries = agg.fetch_retries.saturating_add(t.fetch_retries);
             agg.reconnects = agg.reconnects.saturating_add(t.reconnects);
             agg.peak_pending_len = agg.peak_pending_len.max(t.peak_pending_len);
+            agg.time_regressions = agg.time_regressions.saturating_add(t.time_regressions);
         }
         agg
     }
@@ -1173,6 +1275,7 @@ impl<P> NetTopicMux<P> {
     pub fn step(&mut self, now_ns: i64, input: NodeInput<P>) -> MuxStep<P> {
         let mut cmds = Vec::new();
         let mut emitted = Vec::new();
+        let mut gaps = Vec::new();
         let mut wire_msg = None;
         let is_tick = matches!(input, NodeInput::Tick);
 
@@ -1220,6 +1323,7 @@ impl<P> NetTopicMux<P> {
                 });
                 cmds.extend(s.reqs.into_iter().map(SocketCmd::Send));
                 emitted.extend(s.emitted);
+                gaps.extend(s.gap);
                 need_reconnect |= s.force_reconnect;
             }
             if is_tick {
@@ -1250,6 +1354,7 @@ impl<P> NetTopicMux<P> {
             cmds,
             emitted,
             overall_health: self.overall_health(),
+            gaps,
         }
     }
 }

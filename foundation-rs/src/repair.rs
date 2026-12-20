@@ -9,6 +9,7 @@ pub(crate) fn stage<P>(
     reply: FetchReply<P>,
     pending: &mut BTreeMap<SeqNum, StreamEvent<P>>,
     last_ts: Option<TimestampNs>,
+    strict_time: bool,
 ) -> Result<Vec<StreamEvent<P>>, GapReason> {
     if reply.epoch != request.epoch {
         return Err(GapReason::EpochMismatch);
@@ -36,7 +37,7 @@ pub(crate) fn stage<P>(
             .ok_or(GapReason::Evicted)?;
         batch.push(event);
     }
-    extend(batch, pending, request.end.next(), last_ts)
+    extend(batch, pending, request.end.next(), last_ts, strict_time)
 }
 
 pub(crate) fn extend<P>(
@@ -44,13 +45,15 @@ pub(crate) fn extend<P>(
     pending: &mut BTreeMap<SeqNum, StreamEvent<P>>,
     mut next: SeqNum,
     mut last_ts: Option<TimestampNs>,
+    strict_time: bool,
 ) -> Result<Vec<StreamEvent<P>>, GapReason> {
     while let Some(event) = pending.remove(&next) {
         batch.push(event);
         next = next.next();
     }
     for event in &batch {
-        if last_ts.is_some_and(|previous| event.ts_ns < previous) {
+        // The synchronous client faults on regression; the network FSM counts it instead.
+        if strict_time && last_ts.is_some_and(|previous| event.ts_ns < previous) {
             return Err(GapReason::NonMonotoneTime);
         }
         last_ts = Some(event.ts_ns);

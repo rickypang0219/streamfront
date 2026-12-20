@@ -1,6 +1,19 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Epoch(pub u64);
 
+impl Epoch {
+    /// Nanoseconds since the UNIX epoch. Use at every collector process start unless the
+    /// publish path persists before fan-out: a same-epoch restart reuses seqnums of rows that
+    /// were sent live but never persisted.
+    #[must_use]
+    pub fn fresh() -> Self {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        Self(u64::try_from(ns).unwrap_or(u64::MAX))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SeqNum(pub u64);
 
@@ -97,6 +110,8 @@ pub enum GapReason {
     NonMonotoneTime,
     InvalidReply,
     CursorAhead,
+    /// The publisher started a new epoch; the network FSM resubscribed from seq 1 (or head).
+    EpochRollover,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
