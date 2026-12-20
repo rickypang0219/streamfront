@@ -402,12 +402,13 @@ fn zombie_conngen_blackhole_ttl_fetch_retry_and_burst_flood() {
             end: SeqNum(10),
         }),
     };
-    assert_eq!(node.step(35, NodeInput::Wire(stale)).emitted.len(), 0);
+    assert_eq!(node.step(65, NodeInput::Wire(stale)).emitted.len(), 0);
 
     // 4. Fetch timeout -> retry -> exhaust -> ForceReconnect (Close)
+    // The 2nd timeout is backed off to 2 * 40 ns (S2); the stale rx at 65 keeps the TTL away.
     let r1 = node.step(80, NodeInput::Tick);
     assert!(matches!(r1.cmds.first(), Some(SocketCmd::Send(_))));
-    let r2 = node.step(130, NodeInput::Tick);
+    let r2 = node.step(160, NodeInput::Tick);
     assert!(matches!(r2.cmds.first(), Some(SocketCmd::Close { .. })));
 
     // 5. Blackhole TTL rescue on fresh connection

@@ -1,8 +1,9 @@
 //! V2 recovery rules and direct measurements of both strategy callbacks.
 use foundation_rs::{
-    ConnGen, EmissionMode, Envelope, Epoch, EventId, FetchRange, FetchReply, Heartbeat, NetConfig,
-    NodeInput, NodeStep, Policy, ProdNetNode, ReqId, SeqNum, SignalModel, SignalProcessor,
-    SocketCmd, StreamEvent, StreamHealth, TimestampNs, TopicClient, TopicKey, WireMsg, WireReq,
+    ConnGen, EmissionMode, Envelope, Epoch, EventId, FetchRange, FetchReply, GapReason, Heartbeat,
+    NetConfig, NodeInput, NodeStep, Policy, ProdNetNode, ReqId, SeqNum, SignalModel,
+    SignalProcessor, SocketCmd, StreamEvent, StreamHealth, TimestampNs, TopicClient, TopicKey,
+    WireMsg, WireReq,
 };
 
 const BTC: TopicKey = TopicKey {
@@ -192,9 +193,8 @@ fn fault_must_not_advance_cursor_beyond_emissions() {
     let mut node = start(Policy::Ordered, None);
     let _ = live(&mut node, 1, 3);
     let req = request(&live(&mut node, 4, 4));
-    let mut bad = event(3);
-    bad.ts_ns = TimestampNs(150);
-    let result = respond(&mut node, 5, req, vec![event(2), bad]);
+    // Row 3 is missing, so the fault comes after row 2 is staged (a regressed ts no longer faults).
+    let result = respond(&mut node, 5, req, vec![event(2)]);
     assert_eq!(result.health, StreamHealth::Faulted);
     assert_eq!(
         node.delivered_up_to(),
@@ -533,4 +533,246 @@ fn sink_rechecks_clock_uncertainty_and_head_during_silence() {
     assert!(!budget.current(id, Some(event(108).id), TimestampNs(100), TimestampNs(120)));
     assert!(!budget.current(id, None, TimestampNs(100), TimestampNs(120)));
     assert!(!budget.accepts(TimestampNs(i64::MIN), TimestampNs(i64::MAX)));
+}
+
+// ---- Blind-spot fixes S1-S6 (see SPEC.md) ----
+
+fn connect(node: &mut Node, now: i64) -> (ConnGen, NodeStep<u64>) {
+    let step = node.step(now, NodeInput::Tick);
+    let [SocketCmd::Connect { conn }] = step.cmds.as_slice() else {
+        panic!("expected connect, got {:?}", step.cmds)
+    };
+    let conn = *conn;
+    (conn, node.step(now + 1, NodeInput::ConnectOk { conn }))
+}
+
+fn sub_ack(
+    node: &mut Node,
+    now: i64,
+    conn: ConnGen,
+    open: &NodeStep<u64>,
+    epoch: Epoch,
+    head_seq: Option<SeqNum>,
+) -> NodeStep<u64> {
+    let [SocketCmd::Send(WireReq::Subscribe { req_id, .. })] = open.cmds.as_slice() else {
+        panic!("expected subscribe, got {:?}", open.cmds)
+    };
+    node.step(
+        now,
+        NodeInput::Wire(WireMsg::SubAck {
+            conn,
+            req_id: *req_id,
+            topic: BTC,
+            epoch,
+            head_seq,
+        }),
+    )
+}
+
+fn event_in(epoch: Epoch, seq: u64) -> Event {
+    let mut e = event(seq);
+    e.id.epoch = epoch;
+    e
+}
+
+fn ids(step: &NodeStep<u64>) -> Vec<(Epoch, u64)> {
+    step.emitted
+        .iter()
+        .map(|e| (e.event.id.epoch, e.event.id.seqnum.0))
+        .collect()
+}
+
+#[test]
+fn s1_late_same_range_reply_after_retry_is_accepted() {
+    let mut node = start(Policy::Ordered, None);
+    let _ = live(&mut node, 1, 3);
+    let first = request(&live(&mut node, 3, 4));
+    let timeout = NetConfig::default().fetch_timeout_ns;
+    let retry = request(&node.step(4 + timeout, NodeInput::Tick));
+    assert_ne!(first.0, retry.0);
+    assert_eq!(first.1, retry.1);
+    let late = respond(&mut node, 5 + timeout, first, vec![event(2)]);
+    assert_eq!(late.health, StreamHealth::Healthy);
+    assert_eq!(ids(&late), [(EPOCH, 2), (EPOCH, 3)]);
+    assert_eq!(node.telemetry().stale_req_dropped, 0);
+    let dup = respond(&mut node, 6 + timeout, retry, vec![event(2)]);
+    assert!(dup.emitted.is_empty());
+    assert_eq!(node.telemetry().stale_req_dropped, 1);
+}
+
+#[test]
+fn s2_timeout_doubles_per_consecutive_timeout_and_resets_after_success() {
+    let cfg = NetConfig {
+        fetch_timeout_ns: 100,
+        max_fetch_retries: 3,
+        ..NetConfig::default()
+    };
+    let mut node = Node::new(cfg, BTC, Policy::Ordered);
+    let (conn, open) = connect(&mut node, 0);
+    assert_eq!(
+        sub_ack(&mut node, 2, conn, &open, EPOCH, None).health,
+        StreamHealth::Healthy
+    );
+    let _ = live(&mut node, 1, 3);
+    let req = request(&live(&mut node, 3, 4));
+    let mut sent = 4;
+    for timeout in [100, 200, 400] {
+        assert_eq!(node.step(sent + timeout - 1, NodeInput::Tick).cmds, []);
+        sent += timeout;
+        assert_eq!(request(&node.step(sent, NodeInput::Tick)).1, req.1);
+    }
+    assert_eq!(node.step(sent + 799, NodeInput::Tick).cmds, []);
+    assert_eq!(
+        respond(&mut node, sent + 799, req, vec![event(2)]).health,
+        StreamHealth::Healthy
+    );
+    let gap = sent + 800;
+    let _ = request(&live(&mut node, 5, gap));
+    assert_eq!(node.step(gap + 99, NodeInput::Tick).cmds, []);
+    let _ = request(&node.step(gap + 100, NodeInput::Tick));
+}
+
+#[test]
+fn s3_time_regression_keeps_healthy_and_is_counted() {
+    for policy in [Policy::Ordered, Policy::LatestOnly] {
+        let mut node = start(policy, None);
+        let _ = live(&mut node, 1, 3);
+        let mut back = event(2);
+        back.ts_ns = TimestampNs(50);
+        let step = node.step(
+            4,
+            NodeInput::Wire(WireMsg::Event {
+                conn: CONN,
+                event: back,
+            }),
+        );
+        assert_eq!(
+            (ids(&step), step.health),
+            (vec![(EPOCH, 2)], StreamHealth::Healthy)
+        );
+        assert_eq!(node.telemetry().time_regressions, 1, "{policy:?}");
+    }
+    let mut node = start(Policy::Ordered, None);
+    let _ = live(&mut node, 1, 3);
+    let req = request(&live(&mut node, 4, 4));
+    let mut back = event(3);
+    back.ts_ns = TimestampNs(10);
+    let repaired = respond(&mut node, 5, req, vec![event(2), back]);
+    assert_eq!(repaired.health, StreamHealth::Healthy);
+    assert_eq!(ids(&repaired), [(EPOCH, 2), (EPOCH, 3), (EPOCH, 4)]);
+    assert_eq!(node.telemetry().time_regressions, 1);
+}
+
+#[test]
+fn s4_new_epoch_sub_ack_rolls_over_and_catches_up_from_one() {
+    let mut node = start(Policy::Ordered, Some(SeqNum(5)));
+    let _ = request(&live(&mut node, 7, 3)); // old-epoch row 7 left pending
+    let _ = node.step(4, NodeInput::SocketClosed { conn: CONN });
+    let (conn, open) = connect(&mut node, 100_000_000);
+    let ack = sub_ack(
+        &mut node,
+        100_000_002,
+        conn,
+        &open,
+        Epoch(2),
+        Some(SeqNum(2)),
+    );
+    let gap = ack.gap.expect("rollover gap");
+    assert_eq!(
+        (gap.reason, gap.expected_seq),
+        (GapReason::EpochRollover, Some(SeqNum(1)))
+    );
+    assert_eq!(ack.health, StreamHealth::Syncing);
+    let [SocketCmd::Send(WireReq::Fetch { req_id, range, .. })] = ack.cmds.as_slice() else {
+        panic!("expected fetch, got {:?}", ack.cmds)
+    };
+    assert_eq!(
+        (range.epoch, range.start, range.end),
+        (Epoch(2), SeqNum(1), SeqNum(2))
+    );
+    let reply = FetchReply {
+        epoch: Epoch(2),
+        topic: BTC,
+        start: SeqNum(1),
+        end: SeqNum(2),
+        available_first: Some(SeqNum(1)),
+        events: vec![event_in(Epoch(2), 1), event_in(Epoch(2), 2)],
+    };
+    let done = node.step(
+        100_000_003,
+        NodeInput::Wire(WireMsg::FetchReply {
+            conn,
+            req_id: *req_id,
+            reply,
+        }),
+    );
+    assert_eq!(done.health, StreamHealth::Healthy);
+    assert_eq!(ids(&done), [(Epoch(2), 1), (Epoch(2), 2)]);
+}
+
+#[test]
+fn s4_live_frame_from_new_epoch_triggers_resubscribe() {
+    let mut node = start(Policy::Ordered, Some(SeqNum(5)));
+    let event = event_in(Epoch(2), 1);
+    let step = node.step(3, NodeInput::Wire(WireMsg::Event { conn: CONN, event }));
+    assert!(step.emitted.is_empty());
+    assert_eq!(step.health, StreamHealth::Syncing);
+    let hb = Heartbeat {
+        epoch: Epoch(2),
+        topic: BTC,
+        head_seq: Some(SeqNum(1)),
+        ts_ns: TimestampNs(100),
+    };
+    let quiet = node.step(4, NodeInput::Wire(WireMsg::Heartbeat { conn: CONN, hb }));
+    assert_eq!(quiet.cmds, []);
+    assert_eq!(node.telemetry().stale_req_dropped, 2);
+    let ack = sub_ack(&mut node, 5, CONN, &step, Epoch(2), Some(SeqNum(1)));
+    assert_eq!(ack.gap.map(|g| g.reason), Some(GapReason::EpochRollover));
+    assert_eq!(fetch(&ack).1.start, SeqNum(1));
+}
+
+#[test]
+fn s5_start_at_head_fetches_nothing_and_anchors_once() {
+    let mut node = Node::starting_at_head(NetConfig::default(), BTC, Policy::Ordered);
+    let (conn, open) = connect(&mut node, 0);
+    let _ = node.step(
+        2,
+        NodeInput::Wire(WireMsg::Event {
+            conn,
+            event: event(49_999),
+        }),
+    );
+    let ack = sub_ack(&mut node, 3, conn, &open, EPOCH, Some(SeqNum(50_000)));
+    assert_eq!((ack.cmds.len(), ack.emitted.len()), (0, 0));
+    assert_eq!(ack.health, StreamHealth::Healthy);
+    let next = live(&mut node, 50_001, 4);
+    assert_eq!(ids(&next), [(EPOCH, 50_001)]);
+    assert_eq!(next.emitted[0].mode, EmissionMode::Live);
+
+    let _ = node.step(5, NodeInput::SocketClosed { conn: CONN });
+    let (conn, open) = connect(&mut node, 100_000_000);
+    assert!(matches!(
+        open.cmds.as_slice(),
+        [SocketCmd::Send(WireReq::Subscribe {
+            from_seq: Some(SeqNum(50_001)),
+            ..
+        })]
+    ));
+    let ack = sub_ack(
+        &mut node,
+        100_000_002,
+        conn,
+        &open,
+        EPOCH,
+        Some(SeqNum(50_003)),
+    );
+    assert_eq!(
+        (fetch(&ack).1.start, fetch(&ack).1.end),
+        (SeqNum(50_002), SeqNum(50_003))
+    );
+}
+
+#[test]
+fn s6_fresh_epoch_is_non_zero() {
+    assert_ne!(Epoch::fresh(), Epoch(0));
 }

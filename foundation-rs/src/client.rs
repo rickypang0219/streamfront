@@ -409,7 +409,13 @@ impl<P> TopicClient<P> {
         {
             return ClientStep::empty();
         }
-        let batch = repair::extend(Vec::new(), &mut self.reorder_buf, expected, self.last_ts_ns);
+        let batch = repair::extend(
+            Vec::new(),
+            &mut self.reorder_buf,
+            expected,
+            self.last_ts_ns,
+            true,
+        );
         self.finish(epoch, batch, replay)
     }
 
@@ -451,7 +457,7 @@ impl<P> TopicClient<P> {
         if (reply.topic, reply.start, reply.end) != (req.topic, req.start, req.end) {
             return ClientStep::empty();
         }
-        let batch = repair::stage(req, reply, &mut self.reorder_buf, self.last_ts_ns);
+        let batch = repair::stage(req, reply, &mut self.reorder_buf, self.last_ts_ns, true);
         self.finish(req.epoch, batch, true)
     }
 
