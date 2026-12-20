@@ -766,7 +766,8 @@ impl<P> TopicSyncFsm<P> {
             if self.from_head && self.delivered_up_to.is_none() {
                 let head = head_seq.unwrap_or(SeqNum(0));
                 self.delivered_up_to = Some(head);
-                self.observed_head = head;
+                // Rows buffered past the head stay the frontier (matches Python).
+                self.observed_head = self.observed_head.max(head);
                 self.pending.buf = self.pending.buf.split_off(&head.next());
             } else if let Some(head) = head_seq {
                 if self.delivered_up_to.is_some_and(|seq| seq > head) {

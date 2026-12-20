@@ -261,6 +261,17 @@ SCENARIOS = (
     Link("lost_subscription", lose_ack=True),
     Link("timeout_storm", forward=400, reverse=400, timeout=150, drop_every=5),
     Link("permanent_partition", blackout=(0, 30000)),
+    # A 256-row reply takes longer than the 1 s default timeout: late replies must still count.
+    Link(
+        "slow_repair_2mbps",
+        bytes_ms=250,
+        forward=30,
+        reverse=30,
+        blackout=(500, 3300),
+        chunk=256,
+        queue_bytes=600_000,
+        timeout=1000,
+    ),
 )
 
 
@@ -276,6 +287,7 @@ def measure_links() -> dict[str, dict[str, object]]:
         "clock_uncertain",
         "future_clock",
         "lost_subscription",
+        "slow_repair_2mbps",
     ):
         assert results[name]["cursor"] == TOTAL and results[name]["health"] == "HEALTHY", name
     for name in (

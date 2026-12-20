@@ -61,7 +61,7 @@ flowchart LR
 
 ### Measured failure limits
 
-[All 13 schedules](results/links.json) use a 4 s publication period. Drain starts at the final publication. Silence includes startup and the last gap up to termination. A dash means no completion before fault or observation cutoff. A count includes decisions before any outage.
+[All 14 schedules](results/links.json) use a 4 s publication period. Drain starts at the final publication. Silence includes startup and the last gap up to termination. A dash means no completion before fault or observation cutoff. A count includes decisions before any outage.
 
 | Schedule | Final cursor / 400 | Drain ms | Longest silence ms | Decisions |
 | --- | ---: | ---: | ---: | ---: |
@@ -70,18 +70,21 @@ flowchart LR
 | Asymmetric jitter and every 13th live frame lost | 400 | 90 | 332 | 57 |
 | 1 s RTT, 12 per request | 268 | — | 24000 | 0 |
 | 1 s RTT, 192 per request, larger queue and timeout | 400 | 2826 | 6826 | 0 |
-| 60 kB/s bottleneck | 400 | 6287 | 10077 | 10 |
+| 60 kB/s bottleneck | 400 | 7787 | 11577 | 10 |
 | 2.8 s blackout | 400 | 1463 | 4965 | 48 |
 | Same blackout with only 32 retained | 49 | — | 3851 | 48 |
 | Clock uncertainty 60 ms | 400 | 8 | 4008 | 0 |
 | Clock skew −50 ms | 400 | 8 | 4008 | 0 |
 | Lost subscription ACK | 400 | 8 | 2147 | 190 |
-| 150 ms timeout on 800 ms RTT | 0 | — | 24000 | 0 |
+| 150 ms timeout on 800 ms RTT | 264 | — | 24000 | 0 |
 | Partition for the entire run | 0 | — | 24000 | 0 |
+| 2 Mbps, 256-row replies slower than the 1 s timeout | 400 | 2508 | 5984 | 35 |
 
 ## Accelerate and automate
 
 Increasing the window, queue and timeout together restored delivery on the 1 s path. The recovered input was already too old for the 100 ms budget. Keep this workload's decision path near the source or explicitly change the strategy's horizon. A 60 kB/s relay drained only after publication stopped. More retries cannot remove a persistent capacity deficit. Bound retries per peer and measure amplification as repair and retry bytes divided by useful bytes. Test overload and recovery separately.
+
+Before this revision a reply that arrived after its retry was discarded by request ID. On the 2 Mbps schedule every reply was late, so recovery stalled at 49 of 400 while retries filled the link. Replies are now accepted by range and each consecutive timeout doubles the wait. That schedule recovers in 2.5 s. The 150 ms timeout on an 800 ms path now delivers 264 records instead of none. The 60 kB/s schedule drains 1.5 s later because a genuinely lost request now waits twice as long before its second retry. The wait still resets after every accepted reply, so a path whose round trip always exceeds `fetch_timeout_ns` pays retries on every chunk. Set the timeout above the measured round trip.
 
 The [runner](../acceptance/run.sh) automates the measured failure cases. Before production, measure per-topic and per-route p50/p99/p99.9 age at decision and at the sink, worst silent interval, expired fraction, coverage, lag slope, queue high-water marks, actual wire bytes and restore time. Include timeouts as censored outages. Short samples cannot estimate rare tails reliably. Fail release on any stale effect, unaccounted loss, divergent recovery or unsafe deletion. Also require owner-signed freshness, availability, cost and recovery limits under sustained peak load. A silent receiver can pass every safety check and still be unusable.
 

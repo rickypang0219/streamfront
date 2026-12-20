@@ -60,7 +60,7 @@ uv run --locked python -m showcase.network_lab
 sh proofs/check.sh
 ```
 
-The link simulator runs the Python receiver on 13 deterministic schedules. [Lean 4.19.0](proofs/lean-toolchain) checks the abstract machine and regenerates the [256 cases](proofs/cases.csv) exercised by both language test suites. Use elan or set `LEAN` to the absolute path of the compiler. The tests use the committed cases even without Lean. [Full integration instructions](docs/acceptance-v2.1.md#rerun) also cover the private V2 inputs and two local servers.
+The link simulator runs the Python receiver on 14 deterministic schedules. [Lean 4.19.0](proofs/lean-toolchain) checks the abstract machine and regenerates the [256 cases](proofs/cases.csv) exercised by both language test suites. Use elan or set `LEAN` to the absolute path of the compiler. The tests use the committed cases even without Lean. [Full integration instructions](docs/acceptance-v2.1.md#rerun) also cover the private V2 inputs and two local servers.
 
 ## Integrate a strategy
 
