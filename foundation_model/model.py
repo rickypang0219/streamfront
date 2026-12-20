@@ -155,7 +155,18 @@ class Client:
         if isinstance(self._phase, Gap):
             return Err(self._phase)
         if isinstance(self._phase, Fetch):
-            return Ok(None)
+            request = self._phase
+            width = request.end - request.start + 1
+            # Pending IDs are sorted and unique, so both endpoints prove coverage.
+            if (
+                event.seqnum > request.end
+                or len(self._pending) < width
+                or self._pending[0].seqnum != request.start
+                or self._pending[width - 1].seqnum != request.end
+            ):
+                return Ok(None)
+            self._phase = State.REPLAYING
+            return self._drain()
         self._phase = State.LIVE
         return self._drain()
 

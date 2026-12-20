@@ -1,5 +1,6 @@
 """Fold every ordered input. Evaluate the strategy only at the current complete head."""
 
+from collections.abc import Callable
 from typing import Protocol
 
 from .core import EmissionMode, Envelope, EventId, StreamHealth, TopicMismatchError
@@ -44,16 +45,25 @@ class SignalProcessor[P, S]:
         self._cursor = key
         return ready
 
-    def on_step(self, step: NodeStep[P], node: ProdNetNode[P], *, fresh: bool) -> S | None:
-        """The caller supplies freshness. Recheck the node after folding a queued batch."""
+    def on_step(
+        self,
+        step: NodeStep[P],
+        node: ProdNetNode[P],
+        *,
+        fresh: bool | Callable[[Envelope[P]], bool],
+    ) -> S | None:
+        """Pass a predicate to check age immediately after the final state update."""
         ready = False
         for env in step.emitted:
             if env.event.id.topic != node.topic:
                 raise TopicMismatchError(node.topic, env.event.id.topic)
             ready = self._advance(env)
-        if not ready or not fresh or step.health is not StreamHealth.HEALTHY:
+        if not ready or step.health is not StreamHealth.HEALTHY:
             return None
         tail = step.emitted[-1]
         if tail.mode is EmissionMode.REPLAY_HISTORICAL or tail.event.id != node.current_head:
+            return None
+        still_fresh = fresh(tail) if callable(fresh) else fresh
+        if not still_fresh or tail.event.id != node.current_head:
             return None
         return self.model.evaluate_signal(tail)

@@ -31,7 +31,7 @@ Use [SignalProcessor](signals.py) with [ProdNetNode](net_fsm.py) and `Policy.ORD
 
 1. Route every emitted row through the processor exactly in delivery order. A processor cursor can be seeded from a matching model checkpoint.
 2. Update the state for each input. Do not send strategy actions inside the update. The application must quarantine or rebuild invalid state. The MM example latches invalid input until restarted.
-3. Check health, explicit freshness, validity, emission mode and the current event identity. Evaluate once at most for the final row. Duplicate batches do not retry a skipped evaluation.
+3. Check health, explicit freshness, validity, emission mode and the current event identity. Evaluate once at most for the final row. For a live age budget use a Python freshness predicate or Rust’s `on_step_if_fresh` so the check includes time spent rebuilding state. Duplicate batches do not retry a skipped evaluation.
 4. A sink with outstanding work should compare the returned identity with the current head again before committing. A graceful withdrawal on degraded health remains independent of pricing.
 
 The Python compatibility method `on_envelope` retains a diagnostic row per envelope. It is intended for the original offline probes. Its history can grow indefinitely. Use the batch processor for streaming. The simpler [integer client](model.py) also accepts an optional `evaluate_signal` callback after its ordered drain. It lacks the network node's epoch, heartbeat and freshness controls.

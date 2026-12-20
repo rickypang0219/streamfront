@@ -35,11 +35,11 @@ The 44 offline rules were rerun against the new tree. For the other 11, the sour
 
 ### Three probe mismatches
 
-- `python_decides_only_107` counts rows in the old `on_envelope` diagnostic history. That history includes four suppressed status snapshots. The batch path records five state updates and one evaluation.
+- `python_decides_only_107` counts rows in the old `on_envelope` diagnostic history. That history includes four suppressed status snapshots. The original controlled fault probe also needs one row per input to compare the full state trajectory. The batch path records five state updates and one evaluation.
 - `rust_decides_only_107` unconditionally adds a decision row for every delivered envelope in the probe itself. The new test counts actual calls within the strategy.
 - `reference_holds_on_stale_or_pending` expects zero reference decisions over the entire heartbeat case. The old implementation stopped at 107 even after learning about 109. The repaired node requests 108–109 immediately. It stays silent at 107 and evaluates after 109 arrives. The separate stale case remains silent.
 
-The six direct callback checks are reported independently. The original results above retain all three failures.
+The six direct callback checks are reported independently. Separate unit tests cover delayed live packets filling the gap without an RPC reply, and an age budget expiring during the state updates. The original results above retain all three failures.
 
 ### Four integration risks
 

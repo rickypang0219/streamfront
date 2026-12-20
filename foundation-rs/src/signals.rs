@@ -80,6 +80,19 @@ impl<M> SignalProcessor<M> {
     where
         M: SignalModel<P>,
     {
+        self.on_step_if_fresh(step, node, |_| fresh)
+    }
+
+    /// Sample the age of a candidate after the final update, immediately before evaluation.
+    pub fn on_step_if_fresh<P>(
+        &mut self,
+        step: &NodeStep<P>,
+        node: &ProdNetNode<P>,
+        is_fresh: impl FnOnce(&Envelope<P>) -> bool,
+    ) -> Result<Option<M::Signal>, SignalError>
+    where
+        M: SignalModel<P>,
+    {
         let mut ready = false;
         for env in &step.emitted {
             if env.event.id.topic != node.topic() {
@@ -91,10 +104,10 @@ impl<M> SignalProcessor<M> {
             return Ok(None);
         };
         if !ready
-            || !fresh
             || step.health != StreamHealth::Healthy
             || tail.mode == EmissionMode::ReplayHistorical
             || Some(tail.event.id) != node.current_head()
+            || !is_fresh(tail)
         {
             return Ok(None);
         }

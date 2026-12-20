@@ -22,6 +22,7 @@ signal    = evaluate_signal(state_107, as_of=107)
 
 The fold preserves the path taken by an EWMA or a reconstructed order book. It also avoids applying 101 and 102 twice. The pricing model runs only after the fold. A decision can be a hold. There is no order submission in this repository.
 
+- If delayed live events 103 and 104 fill the gap themselves, resume immediately and ignore the later reply.
 - If 108 is already buffered, evaluate 108.
 - If 106 is also missing, request it and keep the signal closed across both repairs.
 - If a heartbeat announces 109, fetch through 109 before evaluating. A delayed lower heartbeat cannot reduce the target.
@@ -61,12 +62,12 @@ processor = SignalProcessor(engine)
 # In the event loop, after initializing the ordered node and its transport
 step = node.step(network_input)
 dispatch(step.socket_cmds)
-decision = processor.on_step(step, node, fresh=is_fresh(step))
+decision = processor.on_step(step, node, fresh=is_fresh)
 if decision is not None and decision.as_of == node.current_head:
     record(decision)
 ```
 
-The application supplies the clock, freshness policy, dispatcher and output sink. [Python's runnable driver](showcase/recovery.py) demonstrates the full handshake, requests, responses and checks. The [Rust equivalent](foundation-rs/examples/prod_scorecard_bench.rs) calls `processor.on_step(&step, &node, fresh)?` and receives `Result<Option<Signal>, SignalError>`.
+The application supplies the clock, freshness policy, dispatcher and output sink. `is_fresh(tail)` reads the clock **after** the last state update. Compare timestamps from the same time domain and reject negative age or age over the strategy’s budget. A Boolean `fresh` is also accepted for fixed inputs such as deterministic replay. [Python's runnable driver](showcase/recovery.py) demonstrates the full handshake, requests, responses and checks. The [Rust equivalent](foundation-rs/examples/prod_scorecard_bench.rs) uses `processor.on_step(&step, &node, fresh)` for replay. For a live clock use `processor.on_step_if_fresh(&step, &node, is_fresh)`. Both return `Result<Option<Signal>, SignalError>`.
 
 | Hook | Responsibility |
 | --- | --- |

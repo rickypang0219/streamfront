@@ -227,3 +227,45 @@ def test_explicit_zero_cursor_fetches_a_missing_initial_prefix() -> None:
     end = _respond(node, req, 1, 2)
     assert [row.event.payload for row in end.emitted] == [1, 2, 3]
     assert node.current_head == EventId(1, TOPIC, 3)
+
+
+def test_late_live_rows_alone_complete_minimal_client_before_reply() -> None:
+    updates: list[int] = []
+    evaluations: list[int] = []
+    client = Client(
+        lambda e: updates.append(e.seqnum),
+        evaluate_signal=lambda e: evaluations.append(e.seqnum),
+    )
+    for n in (101, 102, 105, 106, 107, 104, 104):
+        _ = client.receive(Event(n, n))
+    assert updates == evaluations == [101, 102]
+    assert client.receive(Event(103, 103)) == Ok(None)
+    assert updates == list(range(101, 108))
+    assert evaluations == [101, 102, 107]
+    stale = FetchResponse(Fetch(103, 104), (Event(103, 103), Event(104, 104)))
+    _ = client.on_response(stale)
+    assert updates == list(range(101, 108))
+    assert evaluations == [101, 102, 107]
+
+
+def test_freshness_is_sampled_after_the_last_update_and_never_retried() -> None:
+    node = _node()
+    model = Recorder()
+    processor: SignalProcessor[int, tuple[int, ...]] = SignalProcessor(model)
+    req = _request(_wire(node, 103))
+    _ = _wire(node, 104)
+    recovered = _respond(node, req, 101, 102)
+    observed: list[tuple[int, tuple[int, ...]]] = []
+
+    def is_fresh(tail: Envelope[int]) -> bool:
+        observed.append((tail.event.id.seqnum, tuple(model.updates)))
+        # Each update cost 10 ns. The deadline elapsed while folding.
+        now_ns = 1040 + len(model.updates) * 10
+        return 0 <= now_ns - tail.event.ts_ns <= 30
+
+    assert processor.on_step(recovered, node, fresh=is_fresh) is None
+    assert observed == [(104, (101, 102, 103, 104))]
+    assert processor.on_step(recovered, node, fresh=True) is None
+    assert model.evaluations == []
+    assert processor.on_step(_wire(node, 105), node, fresh=True) == (101, 102, 103, 104, 105)
+    assert model.evaluations == [105]

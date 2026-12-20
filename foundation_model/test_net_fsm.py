@@ -23,6 +23,7 @@ from .net_fsm import (
     NetConfig,
     NetServerNode,
     NetTopicMux,
+    NodeStep,
     OpenSocket,
     OperatorReset,
     ProdNetNode,
@@ -41,6 +42,12 @@ TOPIC_B = TopicKey("SH", "SSE", "600000", "TICK")
 
 def _ev(topic: TopicKey, seq: int, ts_ns: int, payload: int, *, epoch: int = 1) -> StreamEvent[int]:
     return StreamEvent(EventId(epoch, topic, seq), ts_ns, payload)
+
+
+def _assert_withdrawn(node: ProdNetNode[int], result: NodeStep[int]) -> None:
+    assert result.health is node.health is StreamHealth.OFFLINE
+    assert node.current_head is None
+    assert result.emitted == ()
 
 
 def test_zombie_conngen_and_blackhole_ttl_rescue() -> None:
@@ -70,7 +77,7 @@ def test_zombie_conngen_and_blackhole_ttl_rescue() -> None:
     # Blackhole: no wire traffic until liveness_ttl_ns=500 expires at 520.
     s_ttl = node.step(Tick(520))
     assert s_ttl.socket_cmds == (CloseSocket(1),)
-    assert node.health is StreamHealth.OFFLINE
+    _assert_withdrawn(node, s_ttl)
     assert isinstance(node.transport.state, DisconnectedState)
     assert node.telemetry.zombie_gen_dropped == 2
     assert node.telemetry.reconnects == 1
@@ -124,7 +131,7 @@ def test_fetch_retry_exhaustion_triggers_force_reconnect_and_ignores_stale_req_i
     assert len(r2.socket_cmds) == 1
     exhausted = node.step(Tick(340))
     assert exhausted.socket_cmds == (CloseSocket(1),)
-    assert node.health is StreamHealth.OFFLINE
+    _assert_withdrawn(node, exhausted)
     tel = node.telemetry
     assert tel.gaps_detected == 1
     assert tel.fetch_chunks_sent == 3

@@ -435,3 +435,40 @@ fn bounded_pending_loss_is_refetched_before_evaluation() {
     }
     panic!("recovery did not converge")
 }
+
+#[test]
+fn sample_freshness_after_the_fold_and_never_retry_an_expired_batch() {
+    use std::cell::Cell;
+
+    struct SlowModel<'a>(&'a Cell<i64>);
+
+    impl SignalModel<u64> for SlowModel<'_> {
+        type Signal = u64;
+
+        fn update_state(&mut self, _: &Envelope<u64>) -> bool {
+            self.0.set(self.0.get() + 10);
+            true
+        }
+
+        fn evaluate_signal(&mut self, input: &Envelope<u64>) -> u64 {
+            input.event.id.seqnum.0
+        }
+    }
+
+    let mut node = start(Policy::Ordered, Some(SeqNum(100)));
+    let now = Cell::new(10_400);
+    let mut processor = SignalProcessor::with_cursor(SlowModel(&now), event(100).id);
+    let req = request(&live(&mut node, 103, 103));
+    let _ = live(&mut node, 104, 104);
+    let step = respond(&mut node, 105, req, vec![event(101), event(102)]);
+    let mut checks = vec![];
+    let result = processor.on_step_if_fresh(&step, &node, |tail| {
+        checks.push((tail.event.id.seqnum, now.get()));
+        (0..=30).contains(&(now.get() - tail.event.ts_ns.0))
+    });
+    assert_eq!(checks, [(SeqNum(104), 10_440)]);
+    assert_eq!(result, Ok(None));
+    assert_eq!(processor.on_step(&step, &node, true), Ok(None));
+    let newer = live(&mut node, 105, 106);
+    assert_eq!(processor.on_step(&newer, &node, true), Ok(Some(105)));
+}
