@@ -2,7 +2,7 @@
 
 from bisect import bisect_left
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .core import (
     EmissionMode,
@@ -49,6 +49,7 @@ class SyncTelemetry:
     fetch_retries: int = 0
     reconnects: int = 0
     peak_pending_len: int = 0
+    time_regressions: int = 0
 
 
 @dataclass(slots=True)
@@ -62,6 +63,7 @@ class _SyncCounters:
     fetch_chunks_sent: int = 0
     fetch_retries: int = 0
     peak_pending_len: int = 0
+    time_regressions: int = 0
 
     def snapshot(self) -> SyncTelemetry:
         return SyncTelemetry(
@@ -74,6 +76,7 @@ class _SyncCounters:
             fetch_chunks_sent=self.fetch_chunks_sent,
             fetch_retries=self.fetch_retries,
             peak_pending_len=self.peak_pending_len,
+            time_regressions=self.time_regressions,
         )
 
 
@@ -409,12 +412,17 @@ class TopicSyncFsm[P]:
         config: NetConfig | None = None,
         *,
         cursor: int | EventId | None = None,
+        from_head: bool = False,
     ) -> None:
         self._topic = topic
         self._policy = policy
         self._config = config or NetConfig()
         self._mode: TopicSyncMode = OfflineMode()
         self._restore_cursor(cursor)
+        # Cursorless ORDERED only: anchor at the SubAck head instead of replaying from seq 1.
+        self._from_head = from_head
+        # Consecutive SubAck/fetch timeouts; survives reconnects (RFC 6298 §5.5 backoff).
+        self._timeouts = 0
         self._next_req_id: ReqId = 1
         self._pending: BoundedPendingWindow[P] = BoundedPendingWindow(
             self._config.max_pending_window
@@ -499,6 +507,7 @@ class TopicSyncFsm[P]:
     ) -> SyncStepResult[P]:
         self._restore_cursor(cursor)
         self._pending.clear()
+        self._timeouts = 0
         if transport_up:
             self._mode = SubscribingMode(now_ns)
             sub_cursor = self._last_seq if self._last_seq > 0 else None
@@ -507,19 +516,22 @@ class TopicSyncFsm[P]:
         return SyncStepResult()
 
     def on_tick(self, now_ns: int) -> SyncStepResult[P]:
+        timeout_ns = self._config.fetch_timeout_ns << min(self._timeouts, 6)
         match self._mode:
             case SubscribingMode(sent_at_ns=sent_at):
-                return SyncStepResult(
-                    force_reconnect=now_ns - sent_at >= self._config.fetch_timeout_ns
-                )
+                if now_ns - sent_at < timeout_ns:
+                    return SyncStepResult()
+                self._timeouts += 1
+                return SyncStepResult(force_reconnect=True)
             case CatchingUpMode(
                 target_range=target,
                 chunk_range=chunk,
                 sent_at_ns=sent_at,
                 retries=retries,
             ):
-                if now_ns - sent_at < self._config.fetch_timeout_ns:
+                if now_ns - sent_at < timeout_ns:
                     return SyncStepResult()
+                self._timeouts += 1
                 if retries >= self._config.max_fetch_retries:
                     return SyncStepResult(force_reconnect=True)
                 req_id = self._alloc_req_id()
@@ -562,16 +574,17 @@ class TopicSyncFsm[P]:
         elif len(self._pending) > self._counters.peak_pending_len:
             self._counters.peak_pending_len = len(self._pending)
 
-    def _check_epoch(self, epoch: int, first_missing: int) -> StreamGap | None:
+    def _check_epoch(self, epoch: int, now_ns: int) -> SyncStepResult[P] | None:
         if self._epoch is None:
             self._epoch = epoch
             return None
-        if epoch != self._epoch:
-            self._counters.gaps_detected += 1
-            gap = StreamGap(epoch, self._topic, first_missing, GapReason.EPOCH_MISMATCH)
-            self._mode = FaultedMode(gap)
-            return gap
-        return None
+        if epoch == self._epoch:
+            return None
+        # Live frame from another epoch: drop it and re-handshake; the SubAck rolls the epoch.
+        self._counters.stale_req_dropped += 1
+        if isinstance(self._mode, SubscribingMode):
+            return SyncStepResult()
+        return SyncStepResult(reqs=self.on_transport_up(now_ns))
 
     def _fault(self, seq: int, reason: GapReason) -> SyncStepResult[P]:
         self._counters.gaps_detected += 1
@@ -585,21 +598,36 @@ class TopicSyncFsm[P]:
         if not isinstance(self._mode, SubscribingMode):
             self._counters.stale_req_dropped += 1
             return SyncStepResult()
-        if gap := self._check_epoch(ack.epoch, self._last_seq + 1):
-            return SyncStepResult(gap=gap)
+        gap = None
+        if self._epoch is not None and ack.epoch != self._epoch:
+            # Source restarted: drop old-epoch state and start the new epoch from seq 1 (or head).
+            self._pending.clear()
+            self._restore_cursor(None if self._from_head else EventId(ack.epoch, self._topic, 0))
+            gap = StreamGap(ack.epoch, self._topic, 1, GapReason.EPOCH_ROLLOVER)
+        self._epoch = ack.epoch
+        self._timeouts = 0
         if self._policy is Policy.ORDERED and self._last_seq > ack.latest_seqnum:
             return self._fault(ack.latest_seqnum + 1, GapReason.CURSOR_AHEAD)
         self._mode = LiveMode()
         if self._policy is not Policy.ORDERED:
-            return SyncStepResult()
+            return SyncStepResult(gap=gap)
+        if self._from_head and not self._anchored:
+            self._anchor_at_head(ack.latest_seqnum)
         self._observed_head = max(self._observed_head, ack.latest_seqnum)
-        return self._drain_pending(now_ns, anchored=True)
+        return replace(self._drain_pending(now_ns, anchored=True), gap=gap)
+
+    def _anchor_at_head(self, head: int) -> None:
+        # observed_head is raised to head by the caller; rows buffered past head stay the frontier.
+        self._last_seq = head
+        self._anchored = True
+        while (first := self._pending.peek()) is not None and first.id.seqnum <= head:
+            _ = self._pending.popleft()
 
     def _on_event(self, event: StreamEvent[P], now_ns: int) -> SyncStepResult[P]:
         if event.id.topic != self._topic:
             raise TopicMismatchError(self._topic, event.id.topic)
-        if gap := self._check_epoch(event.id.epoch, self._last_seq + 1):
-            return SyncStepResult(gap=gap)
+        if (res := self._check_epoch(event.id.epoch, now_ns)) is not None:
+            return res
         if self._policy is Policy.UNORDERED:
             self._last_seq = max(self._last_seq, event.id.seqnum)
             self._record_emission(EmissionMode.LIVE)
@@ -622,13 +650,9 @@ class TopicSyncFsm[P]:
 
     def _apply_latest_only(self, event: StreamEvent[P]) -> SyncStepResult[P]:
         if event.ts_ns < self._last_ts_ns:
-            self._counters.gaps_detected += 1
-            epoch = self._epoch if self._epoch is not None else event.id.epoch
-            gap = StreamGap(epoch, self._topic, event.id.seqnum, GapReason.NON_MONOTONE_TIME)
-            self._mode = FaultedMode(gap)
-            return SyncStepResult(gap=gap)
+            self._counters.time_regressions += 1
         self._last_seq = event.id.seqnum
-        self._last_ts_ns = event.ts_ns
+        self._last_ts_ns = max(self._last_ts_ns, event.ts_ns)
         if isinstance(self._mode, SubscribingMode):
             self._mode = LiveMode()
         self._record_emission(EmissionMode.LIVE)
@@ -637,8 +661,8 @@ class TopicSyncFsm[P]:
     def _on_heartbeat(self, hb: Heartbeat, now_ns: int) -> SyncStepResult[P]:
         if hb.topic != self._topic:
             raise TopicMismatchError(self._topic, hb.topic)
-        if gap := self._check_epoch(hb.epoch, self._last_seq + 1):
-            return SyncStepResult(gap=gap)
+        if (res := self._check_epoch(hb.epoch, now_ns)) is not None:
+            return res
         if self._policy is Policy.ORDERED:
             self._observed_head = max(self._observed_head, hb.latest_seqnum)
             if isinstance(self._mode, LiveMode) and self._observed_head > self._last_seq:
@@ -648,13 +672,11 @@ class TopicSyncFsm[P]:
     def _on_fetch_reply(
         self, req_id: ReqId, reply: FetchReply[P], now_ns: int
     ) -> SyncStepResult[P]:
-        if (
-            not isinstance(self._mode, CatchingUpMode)
-            or req_id != self._mode.active_req_id
-            or reply.request != self._mode.chunk_range
-        ):
+        del req_id  # Accepted by range: a late reply to an earlier retry is still valid.
+        if not isinstance(self._mode, CatchingUpMode) or reply.request != self._mode.chunk_range:
             self._counters.stale_req_dropped += 1
             return SyncStepResult()
+        self._timeouts = 0
         return self._apply_reply(reply, now_ns)
 
     def _apply_reply(self, reply: FetchReply[P], now_ns: int) -> SyncStepResult[P]:
@@ -711,8 +733,8 @@ class TopicSyncFsm[P]:
         timestamp = self._last_ts_ns
         for event in rows:
             if event.ts_ns < timestamp:
-                return self._fault(event.id.seqnum, GapReason.NON_MONOTONE_TIME)
-            timestamp = event.ts_ns
+                self._counters.time_regressions += 1
+            timestamp = max(timestamp, event.ts_ns)
         if rows:
             self._last_seq = rows[-1].id.seqnum
             self._last_ts_ns = timestamp
@@ -826,6 +848,7 @@ class NetTopicMux[P]:
             fetch_retries=sum(s.fetch_retries for s in snaps),
             reconnects=self._transport.reconnects,
             peak_pending_len=max((s.peak_pending_len for s in snaps), default=0),
+            time_regressions=sum(s.time_regressions for s in snaps),
         )
 
     def register(
@@ -834,8 +857,11 @@ class NetTopicMux[P]:
         policy: Policy = Policy.ORDERED,
         *,
         cursor: int | EventId | None = None,
+        from_head: bool = False,
     ) -> TopicSyncFsm[P]:
-        fsm: TopicSyncFsm[P] = TopicSyncFsm(topic, policy, self._config, cursor=cursor)
+        fsm: TopicSyncFsm[P] = TopicSyncFsm(
+            topic, policy, self._config, cursor=cursor, from_head=from_head
+        )
         self._topics[topic] = fsm
         return fsm
 
@@ -953,10 +979,11 @@ class ProdNetNode[P]:
         config: NetConfig | None = None,
         *,
         cursor: int | EventId | None = None,
+        from_head: bool = False,
     ) -> None:
         self._topic = topic
         self._mux: NetTopicMux[P] = NetTopicMux(config)
-        self._fsm = self._mux.register(topic, policy, cursor=cursor)
+        self._fsm = self._mux.register(topic, policy, cursor=cursor, from_head=from_head)
 
     @property
     def topic(self) -> TopicKey:

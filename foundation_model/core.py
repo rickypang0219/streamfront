@@ -1,5 +1,6 @@
 """Pure reliable network stream communication core types and synchronous state machine."""
 
+import time
 from bisect import bisect_left, bisect_right
 from collections import deque
 from dataclasses import dataclass
@@ -59,6 +60,7 @@ class GapReason(Enum):
     NON_MONOTONE_TIME = auto()
     INVALID_REPLY = auto()
     CURSOR_AHEAD = auto()
+    EPOCH_ROLLOVER = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,6 +317,15 @@ class WarmStore[P](Protocol):
 @runtime_checkable
 class PersistedHead(Protocol):
     def latest_seqnum(self, epoch: int, topic: TopicKey) -> int: ...
+
+
+def fresh_epoch() -> int:
+    """Return a new epoch (nanoseconds since the UNIX epoch) for a collector process start.
+
+    Use it at every collector start unless the publish path persists before fan-out:
+    a same-epoch restart would otherwise reuse seqnums of rows sent live but never persisted.
+    """
+    return time.time_ns()
 
 
 class ServerNode[P]:
