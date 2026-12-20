@@ -1,0 +1,103 @@
+//! Fold ordered state first. Call the strategy only at a fresh, current head.
+
+use crate::{EmissionMode, Envelope, EventId, NodeStep, ProdNetNode, StreamHealth};
+
+pub trait SignalModel<P> {
+    type Signal;
+
+    /// Advance path-dependent state. Return whether the current state is usable.
+    fn update_state(&mut self, input: &Envelope<P>) -> bool;
+    fn evaluate_signal(&mut self, input: &Envelope<P>) -> Self::Signal;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignalError {
+    WrongTopic,
+    WrongEpoch,
+    MissingUpdate,
+}
+
+#[derive(Debug)]
+pub struct SignalProcessor<M> {
+    model: M,
+    cursor: Option<EventId>,
+}
+
+impl<M> SignalProcessor<M> {
+    pub const fn new(model: M) -> Self {
+        Self {
+            model,
+            cursor: None,
+        }
+    }
+
+    pub const fn with_cursor(model: M, cursor: EventId) -> Self {
+        Self {
+            model,
+            cursor: Some(cursor),
+        }
+    }
+
+    pub const fn model(&self) -> &M {
+        &self.model
+    }
+
+    pub const fn cursor(&self) -> Option<EventId> {
+        self.cursor
+    }
+
+    fn advance<P>(&mut self, input: &Envelope<P>) -> Result<bool, SignalError>
+    where
+        M: SignalModel<P>,
+    {
+        let id = input.event.id;
+        if let Some(prev) = self.cursor {
+            if id.topic != prev.topic {
+                return Err(SignalError::WrongTopic);
+            }
+            if id.epoch != prev.epoch {
+                return Err(SignalError::WrongEpoch);
+            }
+            if id.seqnum <= prev.seqnum {
+                return Ok(false);
+            }
+            if id.seqnum != prev.seqnum.next() {
+                return Err(SignalError::MissingUpdate);
+            }
+        }
+        let ready = self.model.update_state(input);
+        self.cursor = Some(id);
+        Ok(ready)
+    }
+
+    /// Consume every step, including intermediate repair chunks. Freshness is caller-defined.
+    pub fn on_step<P>(
+        &mut self,
+        step: &NodeStep<P>,
+        node: &ProdNetNode<P>,
+        fresh: bool,
+    ) -> Result<Option<M::Signal>, SignalError>
+    where
+        M: SignalModel<P>,
+    {
+        let mut ready = false;
+        for env in &step.emitted {
+            if env.event.id.topic != node.topic() {
+                return Err(SignalError::WrongTopic);
+            }
+            ready = self.advance(env)?;
+        }
+        let Some(tail) = step.emitted.last() else {
+            return Ok(None);
+        };
+        if !ready
+            || !fresh
+            || step.health != StreamHealth::Healthy
+            || tail.mode == EmissionMode::ReplayHistorical
+            || Some(tail.event.id) != node.current_head()
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.model.evaluate_signal(tail)))
+    }
+}

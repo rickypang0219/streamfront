@@ -1,0 +1,42 @@
+# Tool configuration only. The repository root owns the runtime and dependencies.
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "UP", "A", "B", "PLE",
+    "ANN", "TC", "FBT", "SLF", "RET", "RUF013",
+    # Avoid blocking the receive loop or losing a background task.
+    "ASYNC", "RUF006", "PERF", "PLW0603", "PLW2901",
+    # Make exception paths, timestamps and logging explicit.
+    "BLE", "TRY", "S110", "S112", "S113", "DTZ", "G", "LOG", "T20",
+    # Keep state transitions readable and test assertions meaningful.
+    "C901", "SIM", "PT", "RUF012", "RUF021", "RUF059", "ISC001",
+    "TID251", "ERA", "PGH003", "PGH004", "RUF100",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pandas".msg = "Use Polars or PyArrow for tabular data."
+"time.sleep".msg = "Keep the model deterministic. Supply the next event from the caller."
+
+[tool.ty.environment]
+root = [".."]
+
+[tool.ty.rules]
+non-exhaustive-match = "error"
+unused-coroutine = "error"
+redundant-condition-strict = "error"
+redundant-cast = "error"
+missing-type-argument = "error"
+possibly-missing-attribute = "error"
+possibly-unresolved-reference = "error"
+unsound-assignment = "error"
+unsound-return = "error"
+unsound-yield = "error"
+blanket-ignore-comment = "error"
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"

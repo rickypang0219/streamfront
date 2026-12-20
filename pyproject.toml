@@ -1,0 +1,31 @@
+[project]
+name = "streamfront"
+version = "0.1.0"
+description = "Ordered stream recovery and current-state signal evaluation"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["foundation_model", "examples", "showcase"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.15,<1", "pyrefly>=1.5,<2"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W", "I", "UP", "ANN", "TC", "T20", "G", "TID251",
+  "B", "BLE", "TRY", "SIM", "C901", "ERA", "PGH003", "RUF100",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pandas".msg = "Use Polars or PyArrow."
+
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["foundation_model/**/*.py", "showcase/**/*.py", "examples/**/*.py"]

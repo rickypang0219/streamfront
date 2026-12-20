@@ -1,0 +1,59 @@
+"""Fold every ordered input. Evaluate the strategy only at the current complete head."""
+
+from typing import Protocol
+
+from .core import EmissionMode, Envelope, EventId, StreamHealth, TopicMismatchError
+from .net_fsm import NodeStep, ProdNetNode
+
+
+class SignalModel[P, S](Protocol):
+    def update_state(self, env: Envelope[P]) -> bool:
+        """Advance path-dependent state and report whether this state is usable."""
+        ...
+
+    def evaluate_signal(self, env: Envelope[P]) -> S:
+        """Evaluate the current state once. A strategy may explicitly choose to hold."""
+        ...
+
+
+class DiscontinuousStateError(ValueError):
+    def __init__(self, previous: EventId, received: EventId) -> None:
+        super().__init__(f"non-contiguous strategy input after {previous!r}, got {received!r}")
+
+
+class SignalProcessor[P, S]:
+    """One processor per ordered subscription. Feed it every step in delivery order."""
+
+    def __init__(self, model: SignalModel[P, S], *, cursor: EventId | None = None) -> None:
+        self.model = model
+        self._cursor = cursor
+
+    @property
+    def cursor(self) -> EventId | None:
+        return self._cursor
+
+    def _advance(self, env: Envelope[P]) -> bool:
+        key = env.event.id
+        if self._cursor is not None:
+            prev = self._cursor
+            if key.topic != prev.topic or key.epoch != prev.epoch or key.seqnum > prev.seqnum + 1:
+                raise DiscontinuousStateError(prev, key)
+            if key.seqnum <= prev.seqnum:
+                return False
+        ready = self.model.update_state(env)
+        self._cursor = key
+        return ready
+
+    def on_step(self, step: NodeStep[P], node: ProdNetNode[P], *, fresh: bool) -> S | None:
+        """The caller supplies freshness. Recheck the node after folding a queued batch."""
+        ready = False
+        for env in step.emitted:
+            if env.event.id.topic != node.topic:
+                raise TopicMismatchError(node.topic, env.event.id.topic)
+            ready = self._advance(env)
+        if not ready or not fresh or step.health is not StreamHealth.HEALTHY:
+            return None
+        tail = step.emitted[-1]
+        if tail.mode is EmissionMode.REPLAY_HISTORICAL or tail.event.id != node.current_head:
+            return None
+        return self.model.evaluate_signal(tail)

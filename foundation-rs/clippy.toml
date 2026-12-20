@@ -1,0 +1,4 @@
+# Copy to project root as clippy.toml.
+
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true

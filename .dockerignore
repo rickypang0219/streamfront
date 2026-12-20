@@ -1,0 +1,14 @@
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+foundation-rs/target
+vendor
+.git
+showcase/data/*
+!showcase/data/btc_perps_synthetic.jsonl
+showcase/scorecard*.json
+validation/
+.env*
+*.key
+*.pem
