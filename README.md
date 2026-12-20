@@ -67,7 +67,7 @@ The link simulator runs the Python receiver on 13 deterministic schedules. [Lean
 Use one ordered subscription and one processor per topic and epoch. Dispatch every socket command, including repair requests. Continue feeding incoming frames and timer ticks while a request is in flight. The kernel does no socket I/O. Waiting synchronously for the reply in the receive loop would block collection.
 
 ```python
-from foundation_model import SignalProcessor
+from foundation_model import GapReason, SignalProcessor
 from showcase import MicrostructureMMEngine
 
 engine = MicrostructureMMEngine(initial_inventory=0.25)
@@ -76,6 +76,8 @@ processor = SignalProcessor(engine)
 # In the event loop, after initializing the ordered node and its transport
 step = node.step(network_input)
 dispatch(step.socket_cmds)
+if step.gap is not None and step.gap.reason is GapReason.EPOCH_ROLLOVER:
+    processor = SignalProcessor(MicrostructureMMEngine(initial_inventory=0.25))
 decision = processor.on_step(step, node, fresh=is_fresh)
 if decision is not None and decision.as_of == node.current_head:
     record(decision)
@@ -92,7 +94,9 @@ The application supplies the clock, freshness policy, dispatcher and output sink
 
 For live data, supply a freshness policy to the processor. The legacy Python `on_envelope` method defaults to `fresh=True`, assumes its input is ordered and retains every diagnostic observation. It cannot see a newer head on the network node.
 
-A processor should be initialized with state matching its cursor. Prefer `EventId(epoch, topic, seqnum)` when restoring Python subscriptions and `ProdNetNode::with_cursor` in Rust. Use an explicit zero cursor to require sequence 1 from startup. Python's cursorless live subscription can start at the first observed event. Reset both model and cursor when changing epochs. A sequence number alone cannot establish a valid prior state.
+A processor should be initialized with state matching its cursor. Prefer `EventId(epoch, topic, seqnum)` when restoring Python subscriptions and `ProdNetNode::with_cursor` in Rust. Use an explicit zero cursor to require sequence 1 from startup. Without a cursor an ordered subscription also replays its epoch from sequence 1, so path-dependent state is complete. Pass `from_head=True` (Rust `ProdNetNode::starting_at_head`) to start at the head in the subscription acknowledgement instead. A live consumer of snapshot feeds can use `Policy.LATEST_ONLY`, which never fetches history. A sequence number alone cannot establish a valid prior state.
+
+A new epoch in a subscription acknowledgement is a rollover. The node drops pending rows, reports `GapReason.EPOCH_ROLLOVER` and resynchronizes in the new epoch, so the application only has to build a fresh model and processor, as above. A collector should call `fresh_epoch()` (Rust `Epoch::fresh()`) at every process start unless it persists each row before sending it live. Resuming an epoch after a crash can reuse sequence numbers that subscribers have already applied.
 
 For an asynchronous sink, recheck identity **and age** immediately before committing a decision. Serialize the check with submission if a newer observation can arrive concurrently. The guarantee covers the input known to the node when it makes a decision. [AgeBudget](foundation_model/signals.py) in Python and [Rust](foundation-rs/src/signals.rs) checks both bounds of clock uncertainty. Call `current` again on silence or before an effect. Use a watchdog for withdrawal.
 
@@ -100,7 +104,7 @@ Three opt-in components cover different failure boundaries.
 
 - [ContinuousTrades](showcase/continuity.py) verifies a consecutive numeric exchange ID before allocating a delivery sequence. Provide a trusted next ID per stream. Quarantine on a gap and resume from independent evidence. The basic publisher alone cannot detect upstream loss. [Aggregator patch](patches/aggregator.patch) carries IDs and closes an overloaded session.
 - [Checkpoints](showcase/checkpoint.py) atomically commits a serialized strategy snapshot, cursor and optional local decision in SQLite. Use one database per model version. Restore the same cursor into both node and processor. External orders need their own idempotency and writer fencing.
-- For an immutable window use `destination.reconcile_from(source, request, ingested_ns=version)` then `source.reclaim_verified(ack, destination=destination)`. **A bare ACK now returns zero**. See [replication assumptions](docs/global_streaming_egress.md).
+- For an immutable window use `destination.reconcile_from(source, request, ingested_ns=version)` then `source.reclaim_verified(ack, destination=destination)`. **A bare ACK now returns zero**. Both calls compare per-chunk digests computed inside each store and read rows only for chunks that differ. A configured ClickHouse endpoint that cannot be reached raises `ClickHouseUnavailableError` instead of silently using memory. See [replication assumptions](docs/global_streaming_egress.md).
 
 ## Storage and measurements
 

@@ -21,7 +21,9 @@ LIVE through 102
   reply 108..109           -> update 108..109, HEALTHY, evaluate once at 109 if fresh
 ```
 
-A late live packet can also finish the outstanding range. Any subsequent RPC response is stale. Incomplete replies, identity errors, epoch changes and time regressions cannot create a signal. A fault needs an operator-controlled recovery from a trusted baseline. A timeout retries a request with a new ID and eventually reconnects.
+A late live packet can also finish the outstanding range. Any subsequent RPC response for that range is ignored. A reply is accepted when its range equals the outstanding chunk, even if it answers an earlier retry, because every row is validated by its `EventId`. Each consecutive timeout doubles the wait, up to 64 times `fetch_timeout_ns`, and retries still end in a reconnect. Success resets the wait.
+
+Incomplete replies and identity errors fault the topic and cannot create a signal. A fault needs an operator-controlled recovery from a trusted baseline. A new epoch in a subscription acknowledgement is a rollover rather than a fault: pending rows are dropped, the step reports `EPOCH_ROLLOVER` and the topic resynchronizes in the new epoch. A live frame from another epoch triggers a new subscription. A timestamp regression increments `time_regressions` without faulting, because the sequence number orders the stream. The age check still uses each row's own timestamp.
 
 Large repairs can advance internal state over several complete chunks. Every intermediate row carries `REPLAY_HISTORICAL`. Only the current end of a completed recovery is `REPLAY_FRONTIER`. Ordinary in-order input is `LIVE`.
 
