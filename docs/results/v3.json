@@ -5,7 +5,7 @@
     "composition": 900,
     "traces": 270
   },
-  "python_tests": 26,
+  "python_tests": 27,
   "rust_tests": 20,
   "passed": 10,
   "gates": [

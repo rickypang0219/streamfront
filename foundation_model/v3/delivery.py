@@ -26,6 +26,8 @@ class Frame[P]:
 
     def forward(self, known: int, *, valid: bool) -> Frame[P]:
         """Evidence is scoped to this event's topic and epoch."""
+        if known <= self.head and (valid or not self.valid):
+            return self
         return Frame(self.event, max(self.head, known), self.valid and valid)
 
 

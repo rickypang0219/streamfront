@@ -215,3 +215,13 @@ def test_vicuna_flow_recovers_only_at_the_head_and_republishes() -> None:
         assert isinstance(recorded, Frame) and recorded.event.id.seqnum == i
     image = book.poll()
     assert isinstance(image, Frame) and image.event.payload.trade_sz == 8
+
+
+def test_transparent_hops_reuse_immutable_evidence() -> None:
+    original = row(5)
+    assert original.forward(4, valid=True) is original
+    denied = original.forward(5, valid=False)
+    assert not denied.valid and original.valid
+    assert denied.forward(5, valid=True) is denied
+    advanced = denied.forward(7, valid=True)
+    assert not advanced.valid and advanced.head == 7 and denied.head == 5
