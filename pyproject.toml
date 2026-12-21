@@ -1,8 +1,18 @@
 [project]
 name = "streamfront"
-version = "0.1.0"
-description = "Ordered stream recovery and current-state signal evaluation"
+version = "0.3.0"
+description = "LiveHub delivery, ordered recovery and current-state signal evaluation"
 requires-python = ">=3.12"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "foundation_model"
+module-root = ""
+source-exclude = ["**/.ruff_cache/**", "**/.pytest_cache/**", "**/__pycache__/**"]
+wheel-exclude = ["foundation_model/test_*.py", "foundation_model/pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["foundation_model", "examples", "showcase"]

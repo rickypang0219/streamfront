@@ -973,6 +973,11 @@ impl<P> ProdNetNode<P> {
     }
 
     #[must_use]
+    pub fn pending_event(&self, seq: SeqNum) -> Option<&StreamEvent<P>> {
+        self.mux.topics.get(&self.topic)?.pending.buf.get(&seq)
+    }
+
+    #[must_use]
     pub fn current_head(&self) -> Option<EventId> {
         let fsm = self.mux.topics.get(&self.topic)?;
         if fsm.policy != Policy::Ordered

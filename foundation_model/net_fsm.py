@@ -334,6 +334,13 @@ class BoundedPendingWindow[P]:
     def as_tuple(self) -> tuple[StreamEvent[P], ...]:
         return tuple(self._queue)
 
+    def lookup(self, seq: int) -> StreamEvent[P] | None:
+        if not self._queue or not self._queue[0].id.seqnum <= seq <= self._queue[-1].id.seqnum:
+            return None
+        idx = bisect_left(self._queue, seq, key=lambda row: row.id.seqnum)
+        match_row = self._queue[idx]
+        return match_row if match_row.id.seqnum == seq else None
+
     def covers(self, chunk: FetchRange) -> bool:
         length = chunk.end - chunk.start + 1
         return (
@@ -549,6 +556,9 @@ class TopicSyncFsm[P]:
                 return self._on_heartbeat(hb, now_ns)
             case FetchReplyMsg(req_id=req_id, reply=reply):
                 return self._on_fetch_reply(req_id, reply, now_ns)
+
+    def pending_event(self, seq: int) -> StreamEvent[P] | None:
+        return self._pending.lookup(seq)
 
     def _record_emission(self, mode: EmissionMode) -> None:
         if mode is EmissionMode.LIVE:
@@ -985,6 +995,9 @@ class ProdNetNode[P]:
     @property
     def telemetry(self) -> SyncTelemetry:
         return self._mux.telemetry
+
+    def pending_event(self, seq: int) -> StreamEvent[P] | None:
+        return self._fsm.pending_event(seq)
 
     def step(self, event: NodeInput[P]) -> NodeStep[P]:
         mux_step = self._mux.step(event)

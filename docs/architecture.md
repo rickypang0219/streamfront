@@ -1,5 +1,7 @@
 # Streamfront architecture review
 
+> **Follow-up** — [V3](v3.md) implements the proposed contracts and checks the two-hop counterexample. The measurements below describe the original baseline.
+
 Reviewed source **`d9674d8`** · Python and Rust · Local experiments with synthetic data
 
 **建議採用 Foundation Model 做 LiveHub 嘅訂閱同補數核心。** 最值得共用嘅部分，係每個 consumer 都可以講清楚「我完整處理到邊一筆，知道上游去到邊一筆，依家可唔可以出結果」。跨區 relay 只轉發序號會漏咗第二個問題。實測兩種語言都會將一次補數變成五次決策。呢個係上線前要先解決嘅問題。
@@ -35,10 +37,21 @@ Run with the project's development environment. The recorder logs payloads on up
 
 ```python
 from foundation_model import (
-    AgeBudget, Heartbeat, WireHeartbeat, ConnOpened, EventId, ProdNetNode, RxWire, ServerNode,
-    SignalProcessor, SubAck, Tick, WireEvent,
+    AgeBudget,
+    Heartbeat,
+    WireHeartbeat,
+    ConnOpened,
+    EventId,
+    ProdNetNode,
+    RxWire,
+    ServerNode,
+    SignalProcessor,
+    SubAck,
+    Tick,
+    WireEvent,
 )
 from foundation_model.test_signal import TOPIC, Recorder, _request, _respond, _wire
+
 
 def receiver():
     n = ProdNetNode(TOPIC, cursor=EventId(1, TOPIC, 102))
@@ -46,6 +59,7 @@ def receiver():
     n.step(ConnOpened(1, 1))
     n.step(RxWire(1, SubAck(1, TOPIC, 102), 2))
     return n
+
 
 up = receiver()
 req = _request(_wire(up, 105))
@@ -177,10 +191,23 @@ Run independently in the same test environment. The first probe prints `HEALTHY 
 ```python
 from dataclasses import replace
 from foundation_model import (
-    ConnOpened, EventId, FetchReply, FetchReplyMsg, NetTopicMux, Policy,
-    ProdNetNode, RxWire, ServerNode, SignalProcessor, SubAck, Tick, TopicKey, WireEvent,
+    ConnOpened,
+    EventId,
+    FetchReply,
+    FetchReplyMsg,
+    NetTopicMux,
+    Policy,
+    ProdNetNode,
+    RxWire,
+    ServerNode,
+    SignalProcessor,
+    SubAck,
+    Tick,
+    TopicKey,
+    WireEvent,
 )
 from foundation_model.test_signal import TOPIC, Recorder, _event, _request, _wire
+
 
 def start(cursor, policy=Policy.ORDERED):
     n = ProdNetNode(TOPIC, policy, cursor=cursor)
@@ -188,6 +215,7 @@ def start(cursor, policy=Policy.ORDERED):
     n.step(ConnOpened(1, 1))
     n.step(RxWire(1, SubAck(1, TOPIC, cursor.seqnum if cursor else 0), 2))
     return n
+
 
 n = start(EventId(1, TOPIC, 102))
 r = _request(_wire(n, 105))
@@ -218,8 +246,12 @@ m.step(Tick(0))
 m.step(ConnOpened(1, 1))
 for i in range(63):
     s = m.step(RxWire(1, SubAck(1, replace(TOPIC, symbol=str(i)), 0), 2))
+
+
 def healthy(step):
     return sum(h.name == "HEALTHY" for h in step.health_by_topic.values())
+
+
 print("healthy", healthy(s), healthy(m.step(Tick(1_000_000_001))))
 ```
 
@@ -259,12 +291,15 @@ At 1,000 ms RTT the built-in small-window schedule reached only 268/400 by cutof
 
 ```python
 from showcase.network_lab import Link, Simulation
+
 for rate in (625, 375, 125, 100, 60):
     for outage in ((0, 0), (500, 3300)):
-        r = Simulation(Link("review", bytes_ms=rate, forward=35, reverse=35,
-                            blackout=outage)).run()
-        print(rate, outage[1], *(r[k] for k in (
-            "cursor", "decisions", "drain_ms", "dropped_frames", "repair_bytes")))
+        r = Simulation(Link("review", bytes_ms=rate, forward=35, reverse=35, blackout=outage)).run()
+        print(
+            rate,
+            outage[1],
+            *(r[k] for k in ("cursor", "decisions", "drain_ms", "dropped_frames", "repair_bytes")),
+        )
 ```
 
 </details>
@@ -286,21 +321,24 @@ from dataclasses import replace
 from foundation_model import NetTopicMux, Tick, RxWire, SubAck, ConnOpened, WireEvent
 from foundation_model.test_signal import TOPIC, _event
 from statistics import median
+
 for count in (1, 16, 64, 256):
     mux = NetTopicMux()
-    topics = [TOPIC] + [replace(TOPIC, symbol=str(i)) for i in range(1,count)]
+    topics = [TOPIC] + [replace(TOPIC, symbol=str(i)) for i in range(1, count)]
     for t in topics:
         mux.register(t)
     mux.step(Tick(0))
     mux.step(ConnOpened(1, 1))
     for t in topics:
-        mux.step(RxWire(1,SubAck(1,t,0),2))
-    seq = iter(range(1,20000))
+        mux.step(RxWire(1, SubAck(1, t, 0), 2))
+    seq = iter(range(1, 20000))
+
     def once():
-        i=next(seq)
-        mux.step(RxWire(1,WireEvent(_event(i)),i*10))
-    times=repeat(once, number=2000,repeat=7)
-    print(count,round(median(times)*500,2))
+        i = next(seq)
+        mux.step(RxWire(1, WireEvent(_event(i)), i * 10))
+
+    times = repeat(once, number=2000, repeat=7)
+    print(count, round(median(times) * 500, 2))
 ```
 
 </details>

@@ -1,0 +1,73 @@
+{
+  "scope": "deterministic in-process tests with virtual clocks and instrumented sinks",
+  "lean": "4.19.0",
+  "oracles": {
+    "composition": 900,
+    "traces": 270
+  },
+  "python_tests": 26,
+  "rust_tests": 20,
+  "passed": 10,
+  "gates": [
+    {
+      "id": 1,
+      "check": "eligibility and single-use commit",
+      "python": "test_v3_01_fence_at_evaluation_and_commit",
+      "rust": "v3_01_gate_at_sink"
+    },
+    {
+      "id": 2,
+      "check": "relay progress and decision trace",
+      "python": "test_v3_02_relay_preserves_state_and_decisions",
+      "rust": "v3_02_relay_invariance"
+    },
+    {
+      "id": 3,
+      "check": "epoch invalidation and reseed",
+      "python": "test_v3_03_epoch_reset_entire_derived_path",
+      "rust": "v3_03_epoch_replaces_every_processor"
+    },
+    {
+      "id": 4,
+      "check": "monotone checkpoint",
+      "python": "test_v3_04_checkpoint_cannot_rollback",
+      "rust": "v3_04_checkpoint_monotone"
+    },
+    {
+      "id": 5,
+      "check": "bounded outage recovery",
+      "python": "test_v3_05_twenty_second_outage_and_bounded_fallback",
+      "rust": "v3_05_twenty_second_outage"
+    },
+    {
+      "id": 6,
+      "check": "local recorder under reconnect churn",
+      "python": "test_v3_06_reconnect_storm_does_not_change_local_capture",
+      "rust": "v3_06_reconnect_storm_does_not_change_capture"
+    },
+    {
+      "id": 7,
+      "check": "RAM-only WAN requests",
+      "python": "test_v3_07_expired_ranges_never_touch_storage",
+      "rust": "v3_07_expired_ranges_never_touch_storage"
+    },
+    {
+      "id": 8,
+      "check": "complete aligned dependencies",
+      "python": "test_v3_08_multi_leg_completeness_and_clock_skew",
+      "rust": "v3_08_multi_leg_completeness_and_skew"
+    },
+    {
+      "id": 9,
+      "check": "delta baseline loss",
+      "python": "test_v3_09_delta_gap_cannot_corrupt_book",
+      "rust": "v3_09_delta_gap_cannot_corrupt_book"
+    },
+    {
+      "id": 10,
+      "check": "independent mailbox policies",
+      "python": "test_v3_10_policy_order_independence_and_explicit_overflow",
+      "rust": "v3_10_policy_registration_order_and_overflow"
+    }
+  ]
+}

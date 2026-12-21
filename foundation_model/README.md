@@ -2,6 +2,8 @@
 
 [Streamfront](../README.md) has a transport state machine and a separate sequence state machine per topic. Both return data and commands. Their callers own sockets, timers, scheduling and persistence.
 
+For the V3 LiveHub contracts, see the [protocol and integration guide](../docs/v3.md). Use `foundation_model.v3.Receiver` at a relay boundary. Forwarding the payload alone discards upstream progress.
+
 ## State needed for recovery
 
 - `ConnGen` identifies a socket lifecycle. A delayed frame from an old connection cannot satisfy a current request.

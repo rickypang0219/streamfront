@@ -4,6 +4,8 @@ Streamfront is a Python and Rust streaming kernel for strategies that need **eve
 
 補數期間繼續收行情。補齊後按序更新狀態，追到最新而且資料仍然新鮮，先計一次 signal。唔需要等下一筆。
 
+**[Foundation Model V3 for vicuna-bbg](docs/v3.md) · [10/10 local gates](docs/results/v3.json).** Use `foundation_model.v3` or `foundation_rs::v3` for per-client delivery, relay progress, bounded repair and multi-leg validity. The [PA example](examples/vicuna_livehub.py) shows the recorder, latest depth and a factor that publishes a new stream. [Lean](proofs/Composition.lean) checks when a relay preserves or restricts the decision trace. Run `uv run --locked python acceptance/v3.py` with Lean 4.19.0 and Cargo. Install the Python package from this directory with `uv build --wheel`.
+
 **[V2.1 acceptance](docs/acceptance-v2.1.md) · 55/55 regression checks · 7/7 injected regressions detected.** The [engineering report](docs/production.md) maps network and crash assumptions to tests, measured failure limits and Lean proofs. Release to live trading remains blocked.
 
 ## One missing range, one decision
