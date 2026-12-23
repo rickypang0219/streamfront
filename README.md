@@ -1,5 +1,12 @@
 # Streamfront
 
+**Can a subscriber recover from a five-second disconnect?**
+Run `bash audit/run.sh` with Docker. The publisher keeps sending while the
+subscriber is offline. Check that it replays 103–112 before 113 arrives.
+The [smoke test](audit/README.md) includes a deadline failure too.
+See the [comparison with Redis Streams and NATS JetStream](docs/replay-audit.md)
+for the measured limits and migration costs.
+
 Streamfront is a Python and Rust streaming kernel for strategies that need **every input to rebuild state and only the newest complete input to make a decision**. It separates socket commands, ordered delivery and strategy evaluation. The Python import is `foundation_model` and the Rust crate is `foundation-rs`.
 
 補數期間繼續收行情。補齊後按序更新狀態，追到最新而且資料仍然新鮮，先計一次 signal。唔需要等下一筆。

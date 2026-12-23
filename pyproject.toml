@@ -15,7 +15,7 @@ source-exclude = ["**/.ruff_cache/**", "**/.pytest_cache/**", "**/__pycache__/**
 wheel-exclude = ["foundation_model/test_*.py", "foundation_model/pyproject.toml"]
 
 [tool.pytest.ini_options]
-testpaths = ["foundation_model", "examples", "showcase"]
+testpaths = ["foundation_model", "examples", "showcase", "audit"]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.15,<1", "pyrefly>=1.5,<2"]

@@ -1,0 +1,987 @@
+{
+  "base_commit": "b8c7e567a85e43dc51051792cc59b151096e5d11",
+  "environment": {
+    "date": "2026-12-23",
+    "isolation": "Docker on aarch64 Linux, internal network, single node per backend",
+    "images": {
+      "redis": "7.4.12",
+      "nats": "2.11.17",
+      "python": "3.14.11"
+    }
+  },
+  "benchmark_command": "bash audit/run.sh all all --samples 2000 --trials 5 --smokes 3",
+  "records": [
+    {
+      "backend": "all",
+      "result": {
+        "arch": "aarch64",
+        "libraries": {
+          "nats-py": "2.17.0",
+          "redis": "6.4.0",
+          "websockets": "15.0.1"
+        },
+        "python": "3.14.11"
+      },
+      "test": "platform"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "empty_and_tail": "empty",
+        "expired_prefix": "gap",
+        "head_reads": "stable",
+        "independent_reader": "resumed",
+        "native_before_floor": "refused",
+        "native_jump_1_to_3": "rejected",
+        "ordered_suffixes": 1000,
+        "overflow": "drop oldest",
+        "publisher_guard": "duplicate, jump, wrong epoch and invalid baseline rejected",
+        "retained_after_1025": "2..1025",
+        "tail_only": "101..200",
+        "verified_records": 500500
+      },
+      "test": "conformance"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0053,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 364.787,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0023,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 381.882,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0013,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 380.688,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "failures": 13,
+        "status": "deadline after 102"
+      },
+      "test": "deadline"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "empty_and_tail": "empty",
+        "expired_prefix": "gap",
+        "head_reads": "stable",
+        "independent_reader": "resumed",
+        "native_before_floor": "first=2",
+        "native_jump_1_to_3": "accepted, reader detected gap",
+        "ordered_suffixes": 1000,
+        "overflow": "drop oldest",
+        "publisher_guard": "duplicate, jump, wrong epoch and invalid baseline rejected",
+        "retained_after_1025": "2..1025",
+        "tail_only": "101..200",
+        "verified_records": 500500
+      },
+      "test": "conformance"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0046,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 346.811,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0036,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 360.467,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0066,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 378.35,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "failures": 13,
+        "status": "deadline after 102"
+      },
+      "test": "deadline"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "empty_and_tail": "empty",
+        "expired_prefix": "gap",
+        "head_reads": "stable",
+        "independent_reader": "resumed",
+        "native_before_floor": "first=2",
+        "native_jump_1_to_3": "rejected",
+        "ordered_suffixes": 1000,
+        "overflow": "drop oldest",
+        "publisher_guard": "duplicate, jump, wrong epoch and invalid baseline rejected",
+        "retained_after_1025": "2..1025",
+        "tail_only": "101..200",
+        "verified_records": 500500
+      },
+      "test": "conformance"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0024,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 371.511,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.0016,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 365.768,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "after_live_resumed": 113,
+        "connections": 2,
+        "disconnected_s": 5.003,
+        "duplicates": 0,
+        "failures": 13,
+        "last_applied_before_cut": 102,
+        "missing": 0,
+        "out_of_order": 0,
+        "reconnect_and_catchup_ms": 377.33,
+        "replayed": 10,
+        "status": "recovered",
+        "witness_during_cut": 10
+      },
+      "test": "smoke"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "failures": 13,
+        "status": "deadline after 102"
+      },
+      "test": "deadline"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 1153.75,
+            "p50_us": 120.88,
+            "p99_us": 397.92,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 337.33,
+            "p50_us": 212.46,
+            "p99_us": 235.5,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8890.6,
+          "replay_ms": 3.299,
+          "replay_per_s": 310428.4,
+          "replay_rows": 1024
+        },
+        "trial": 1
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 366.25,
+            "p50_us": 92.54,
+            "p99_us": 107.67,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 394.96,
+            "p50_us": 91.92,
+            "p99_us": 121.54,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 27445.2,
+          "replay_ms": 9.667,
+          "replay_per_s": 105926.5,
+          "replay_rows": 1024
+        },
+        "trial": 1
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 735.42,
+            "p50_us": 252.75,
+            "p99_us": 293.46,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 1381.17,
+            "p50_us": 252.96,
+            "p99_us": 346.62,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8591.4,
+          "replay_ms": 20.177,
+          "replay_per_s": 50751.7,
+          "replay_rows": 1024
+        },
+        "trial": 1
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 398.54,
+            "p50_us": 94.75,
+            "p99_us": 110.96,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 332.71,
+            "p50_us": 91.58,
+            "p99_us": 101.62,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 27366.0,
+          "replay_ms": 9.521,
+          "replay_per_s": 107553.1,
+          "replay_rows": 1024
+        },
+        "trial": 2
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 1056.46,
+            "p50_us": 248.54,
+            "p99_us": 324.04,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 689.75,
+            "p50_us": 250.96,
+            "p99_us": 344.25,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8468.1,
+          "replay_ms": 19.579,
+          "replay_per_s": 52300.2,
+          "replay_rows": 1024
+        },
+        "trial": 2
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 1411.29,
+            "p50_us": 223.12,
+            "p99_us": 270.5,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 467.58,
+            "p50_us": 213.54,
+            "p99_us": 251.04,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 9485.2,
+          "replay_ms": 3.14,
+          "replay_per_s": 326084.3,
+          "replay_rows": 1024
+        },
+        "trial": 2
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 1077.38,
+            "p50_us": 245.62,
+            "p99_us": 332.25,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 618.25,
+            "p50_us": 262.58,
+            "p99_us": 327.42,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8250.3,
+          "replay_ms": 18.94,
+          "replay_per_s": 54065.8,
+          "replay_rows": 1024
+        },
+        "trial": 3
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 501.08,
+            "p50_us": 213.08,
+            "p99_us": 320.17,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 387.21,
+            "p50_us": 213.0,
+            "p99_us": 233.29,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8924.1,
+          "replay_ms": 3.544,
+          "replay_per_s": 288925.5,
+          "replay_rows": 1024
+        },
+        "trial": 3
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 473.71,
+            "p50_us": 189.25,
+            "p99_us": 228.29,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 492.62,
+            "p50_us": 198.08,
+            "p99_us": 249.92,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 11843.4,
+          "replay_ms": 11.273,
+          "replay_per_s": 90834.5,
+          "replay_rows": 1024
+        },
+        "trial": 3
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 385.71,
+            "p50_us": 213.38,
+            "p99_us": 257.33,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 1560.54,
+            "p50_us": 220.96,
+            "p99_us": 266.38,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 9127.2,
+          "replay_ms": 3.356,
+          "replay_per_s": 305113.8,
+          "replay_rows": 1024
+        },
+        "trial": 4
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 431.42,
+            "p50_us": 188.71,
+            "p99_us": 212.71,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 492.67,
+            "p50_us": 194.92,
+            "p99_us": 242.21,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 11847.3,
+          "replay_ms": 10.722,
+          "replay_per_s": 95509.0,
+          "replay_rows": 1024
+        },
+        "trial": 4
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 854.0,
+            "p50_us": 245.88,
+            "p99_us": 277.38,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 703.88,
+            "p50_us": 262.25,
+            "p99_us": 337.04,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8271.4,
+          "replay_ms": 18.429,
+          "replay_per_s": 55565.0,
+          "replay_rows": 1024
+        },
+        "trial": 4
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "redis",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 491.92,
+            "p50_us": 195.75,
+            "p99_us": 255.33,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 440.58,
+            "p50_us": 187.88,
+            "p99_us": 206.83,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 11587.7,
+          "replay_ms": 10.751,
+          "replay_per_s": 95250.6,
+          "replay_rows": 1024
+        },
+        "trial": 5
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "nats",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 1088.04,
+            "p50_us": 249.42,
+            "p99_us": 304.71,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 594.92,
+            "p50_us": 265.75,
+            "p99_us": 378.88,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 7982.2,
+          "replay_ms": 20.054,
+          "replay_per_s": 51062.7,
+          "replay_rows": 1024
+        },
+        "trial": 5
+      },
+      "test": "bench"
+    },
+    {
+      "backend": "streamfront",
+      "result": {
+        "live": [
+          {
+            "lanes": 1,
+            "max_us": 354.38,
+            "p50_us": 212.96,
+            "p99_us": 252.33,
+            "samples": 2000
+          },
+          {
+            "lanes": 50,
+            "max_us": 494.83,
+            "p50_us": 213.25,
+            "p99_us": 238.38,
+            "samples": 2000
+          }
+        ],
+        "throughput": {
+          "publish_ack_per_s": 8873.2,
+          "replay_ms": 3.75,
+          "replay_per_s": 273078.8,
+          "replay_rows": 1024
+        },
+        "trial": 5
+      },
+      "test": "bench"
+    }
+  ],
+  "memory_command": "bash audit/run.sh footprint all",
+  "memory_runs": [
+    [
+      {
+        "backend": "streamfront",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "streamfront",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "streamfront",
+        "result": {
+          "idle_kib": 33008,
+          "full_kib": 77540
+        }
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "redis",
+        "result": {
+          "idle_kib": 14320,
+          "full_kib": 43920
+        }
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "nats",
+        "result": {
+          "idle_kib": 14796,
+          "full_kib": 87232
+        }
+      }
+    ],
+    [
+      {
+        "backend": "streamfront",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "streamfront",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "streamfront",
+        "result": {
+          "idle_kib": 33004,
+          "full_kib": 77528
+        }
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "redis",
+        "result": {
+          "idle_kib": 14320,
+          "full_kib": 43892
+        }
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "nats",
+        "result": {
+          "idle_kib": 14916,
+          "full_kib": 91540
+        }
+      }
+    ],
+    [
+      {
+        "backend": "streamfront",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "streamfront",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "streamfront",
+        "result": {
+          "idle_kib": 33004,
+          "full_kib": 77528
+        }
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "redis",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "redis",
+        "result": {
+          "idle_kib": 14380,
+          "full_kib": 43980
+        }
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "arch": "aarch64",
+          "libraries": {
+            "nats-py": "2.17.0",
+            "redis": "6.4.0",
+            "websockets": "15.0.1"
+          },
+          "python": "3.14.11"
+        },
+        "test": "platform"
+      },
+      {
+        "backend": "nats",
+        "result": {
+          "bytes": 26419200,
+          "lanes": 50,
+          "rows": 51200
+        },
+        "test": "loaded"
+      },
+      {
+        "test": "rss",
+        "backend": "nats",
+        "result": {
+          "idle_kib": 14856,
+          "full_kib": 91440
+        }
+      }
+    ]
+  ],
+  "isolated_check_seconds_single_run": {
+    "streamfront": 4,
+    "redis": 6,
+    "nats": 10
+  }
+}
